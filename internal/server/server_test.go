@@ -49,9 +49,11 @@ func TestListPerspectivesOverMCP(t *testing.T) {
 }
 
 // The tools/list result is the public contract: any change to a name, description,
-// schema or annotation must show up in testdata/tools.golden.json (go test ./internal/server -update).
+// schema or annotation must show up in testdata/tools.golden.json and in the
+// generated docs/tools.md (go test ./internal/server -update, or make docs).
 func TestToolsListGolden(t *testing.T) {
-	res, err := connect(t, fakeRunner{`[]`}).ListTools(context.Background(), nil)
+	cs := connect(t, fakeRunner{`[]`})
+	res, err := cs.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,18 +63,23 @@ func TestToolsListGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = append(got, '\n')
-	const path = "testdata/tools.golden.json"
-	if *update {
-		if err := os.WriteFile(path, got, 0o644); err != nil {
+	docs := renderToolsDoc(cs.InitializeResult().Instructions, res.Tools)
+	for path, content := range map[string]string{
+		"testdata/tools.golden.json": string(got),
+		"../../docs/tools.md":        docs,
+	} {
+		if *update {
+			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want, err := os.ReadFile(path)
+		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	want, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != string(want) {
-		t.Fatalf("tools/list differs from %s; review the change and run with -update", path)
+		if content != string(want) {
+			t.Errorf("tools/list differs from %s; review the change and run make docs", path)
+		}
 	}
 }
 
