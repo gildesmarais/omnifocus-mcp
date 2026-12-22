@@ -40,6 +40,7 @@ build:
 VERSION ?= $(shell git describe --tags --always --dirty)
 DIST := dist
 release-build:
+	@printf %s "$(VERSION)" | grep -Eq '^[0-9A-Za-z.-]+$$' || { echo "bad VERSION: $(VERSION)" >&2; exit 1; }
 	$(GO) mod verify
 	rm -rf $(DIST) && mkdir -p $(DIST)/stage
 	GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 $(GO) build -trimpath -buildvcs=true -ldflags "-s -w -X main.version=$(VERSION)" -o $(DIST)/$(BIN)-arm64 .

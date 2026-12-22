@@ -30,14 +30,19 @@ make build   # produces ./omnifocus-mcp
 
 ## Verify a release
 
-Each release is built by GitHub Actions from the tagged commit and ships a build-provenance attestation for the tarball and binary, an SPDX SBOM (`omnifocus-mcp_<tag>.spdx.json`, attested against the tarball) and `SHA256SUMS`.
+Each release is built by GitHub Actions from a tagged commit on `main`. It ships `SHA256SUMS`, a build-provenance attestation for the tarball and binary, and an SPDX SBOM (`omnifocus-mcp_<version>.spdx.json`) attested against the tarball.
 
 ```sh
 shasum -a 256 -c SHA256SUMS
-gh attestation verify omnifocus-mcp_<version>_darwin_universal.tar.gz -R gildesmarais/omnifocus-mcp
+gh auth login   # once; attestation verification needs a GitHub login
+gh attestation verify omnifocus-mcp_<version>_darwin_universal.tar.gz -R gildesmarais/omnifocus-mcp \
+  --signer-workflow gildesmarais/omnifocus-mcp/.github/workflows/release.yml \
+  --source-ref refs/tags/v<version>
+gh attestation verify omnifocus-mcp_<version>_darwin_universal.tar.gz -R gildesmarais/omnifocus-mcp \
+  --predicate-type https://spdx.dev/Document/v2.3
 ```
 
-The binary is not Apple-signed or notarized, so Gatekeeper warns on first run; see the `xattr` note under Install.
+`shasum` only checks integrity against the file next to it; the attestation is what ties the tarball to this workflow and tag. The binary is not Apple-signed or notarized, so Gatekeeper warns on first run; see the `xattr` note under Install. Remaining gap: the runner image and the toolchains fetched at run time are not pinned by the action lock.
 
 ## Configure a client
 
