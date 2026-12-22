@@ -58,11 +58,12 @@ func TestToolsListGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	sort.Slice(res.Tools, func(i, j int) bool { return res.Tools[i].Name < res.Tools[j].Name })
-	got, err := toolsJSON(res)
+	instructions := cs.InitializeResult().Instructions
+	got, err := toolsJSON(instructions, res.Tools)
 	if err != nil {
 		t.Fatal(err)
 	}
-	docs := renderToolsDoc(cs.InitializeResult().Instructions, res.Tools)
+	docs := renderToolsDoc(instructions, res.Tools)
 	for path, content := range map[string]string{
 		"../../docs/tools.json": got,
 		"../../docs/tools.md":   docs,

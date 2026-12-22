@@ -69,7 +69,7 @@ The contract is generated from the Go types, tool descriptions and server instru
 
 - [docs/tools.md](docs/tools.md): every tool (rendered from the same data) with its description, input fields and output fields (type, required, enum, default).
 - [docs/semantics.md](docs/semantics.md): behaviour a schema cannot express (null-clears, date handling, ambiguity rules, repetition, review, destructive checks).
-- [docs/tools.json](docs/tools.json): the machine-readable contract, the server's raw MCP `tools/list` result (each tool's `inputSchema` and `outputSchema` are JSON Schema). MCP has no OpenAPI equivalent; this is it.
+- [docs/tools.json](docs/tools.json): the machine-readable contract, the server instructions and the MCP `tools` array as served by `tools/list` (each tool's `inputSchema` and `outputSchema` are JSON Schema). MCP has no OpenAPI equivalent; this is it.
 
 ## Troubleshooting
 
