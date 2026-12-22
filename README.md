@@ -18,6 +18,8 @@ go install github.com/gildesmarais/omnifocus-mcp@latest
 
 The binary lands in `$(go env GOPATH)/bin/omnifocus-mcp`, usually `~/go/bin/omnifocus-mcp`. MCP clients need the absolute path.
 
+Or download `omnifocus-mcp_<version>_darwin_universal.tar.gz` (Apple silicon and Intel) from [Releases](https://github.com/gildesmarais/omnifocus-mcp/releases), check it against `SHA256SUMS`, and unpack it. The binary is unsigned, so macOS quarantines it: run `xattr -d com.apple.quarantine omnifocus-mcp` once, or right-click it in Finder and choose Open.
+
 Or build from a clone:
 
 ```sh
@@ -25,6 +27,22 @@ git clone https://github.com/gildesmarais/omnifocus-mcp.git
 cd omnifocus-mcp
 make build   # produces ./omnifocus-mcp
 ```
+
+## Verify a release
+
+Each release is built by GitHub Actions from a tagged commit on `main`. It ships `SHA256SUMS`, a build-provenance attestation for the tarball and binary, and an SPDX SBOM (`omnifocus-mcp_<version>.spdx.json`) attested against the tarball.
+
+```sh
+shasum -a 256 -c SHA256SUMS
+gh auth login   # once; attestation verification needs a GitHub login
+gh attestation verify omnifocus-mcp_<version>_darwin_universal.tar.gz -R gildesmarais/omnifocus-mcp \
+  --signer-workflow gildesmarais/omnifocus-mcp/.github/workflows/release.yml \
+  --source-ref refs/tags/v<version>
+gh attestation verify omnifocus-mcp_<version>_darwin_universal.tar.gz -R gildesmarais/omnifocus-mcp \
+  --predicate-type https://spdx.dev/Document/v2.3
+```
+
+`shasum` only checks integrity against the file next to it; the attestation is what ties the tarball to this workflow and tag. The binary is not Apple-signed or notarized, so Gatekeeper warns on first run; see the `xattr` note under Install. Remaining gap: the runner image and the toolchains fetched at run time are not pinned by the action lock.
 
 ## Configure a client
 

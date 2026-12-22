@@ -4,3 +4,4 @@ omnifocus-mcp
 .env
 .DS_Store
 .claude/
+dist/
