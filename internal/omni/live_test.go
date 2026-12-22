@@ -304,3 +304,14 @@ func TestLiveTaskFilters(t *testing.T) {
 		break
 	}
 }
+
+// Read-only. A project or tag filter naming nothing is an error, not an empty list.
+func TestLiveUnknownFilterIsNotFound(t *testing.T) {
+	ctx := context.Background()
+	b := New()
+	for _, f := range []TaskFilter{{Project: "mcp-test-no-such-project"}, {Tag: "mcp-test-no-such-tag"}} {
+		if _, err := b.ListTasks(ctx, f); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%+v: got %v, want ErrNotFound", f, err)
+		}
+	}
+}

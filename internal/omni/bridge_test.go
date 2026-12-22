@@ -124,6 +124,33 @@ func TestClassify(t *testing.T) {
 	}
 }
 
+func TestClassifyUnknownFilterIsNotFound(t *testing.T) {
+	cause := errors.New("exit status 1")
+	for stderr, want := range map[string]string{
+		"execution error: Error: project not found: Alhpa (-2700)\n": `project "Alhpa": not found`,
+		"execution error: Error: tag not found: my tag (-2700)":      `tag "my tag": not found`,
+	} {
+		got := classify(stderr, cause)
+		if !errors.Is(got, ErrNotFound) || got.Error() != want {
+			t.Errorf("%q: got %v, want ErrNotFound %q", stderr, got, want)
+		}
+	}
+}
+
+// A script's thrown not-found reaches callers as ErrNotFound through the bridge.
+type failing struct{ stderr string }
+
+func (f failing) Run(context.Context, string) (string, error) {
+	return "", classify(f.stderr, errors.New("exit status 1"))
+}
+
+func TestListTasksUnknownProjectIsNotFound(t *testing.T) {
+	b := &Bridge{Runner: failing{"execution error: Error: project not found: X (-2700)"}}
+	if _, err := b.ListTasks(context.Background(), TaskFilter{Project: "X"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("got %v, want ErrNotFound", err)
+	}
+}
+
 func TestMarshalEscapesLineSeparators(t *testing.T) {
 	b, err := json.Marshal("a\u2028b\u2029c")
 	if err != nil {

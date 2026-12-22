@@ -29,7 +29,9 @@ const __enum = (type, name) => ({ toString: () => "[object " + type + ": " + nam
 //        projects: [{id, name}], tags: [{id, name}]}
 function build(spec) {
   const tagObjs = (spec.tags || []).map(g => ({ id: { primaryKey: g.id }, name: g.name, status: __enum("Tag.Status", g.status || "Active"), parent: null }));
-  const projObjs = (spec.projects || []).map(p => ({ id: { primaryKey: p.id }, name: p.name, status: __enum("Project.Status", p.status || "Active"), task: { root: p.id } }));
+  const projObjs = (spec.projects || []).map(p => ({ id: { primaryKey: p.id }, name: p.name, status: __enum("Project.Status", p.status || "Active") }));
+  // A project's id also resolves through Task.byIdentifier, to its root task (containingProject.task === it).
+  const roots = projObjs.map(p => { const r = { id: p.id, name: p.name, containingProject: p }; p.task = r; return r; });
   const byId = (xs, id) => xs.find(x => x.id.primaryKey === id) || null;
   const taskObjs = (spec.tasks || []).map(s => {
     const vals = {
@@ -59,7 +61,7 @@ function build(spec) {
   globalThis.flattenedTasks = __collection(taskObjs);
   globalThis.flattenedProjects = __collection(projObjs);
   globalThis.flattenedTags = __collection(tagObjs);
-  globalThis.Task = lookup(taskObjs);
+  globalThis.Task = { byIdentifier: id => byId(taskObjs, id) || byId(roots, id) };
   globalThis.Project = Object.assign(lookup(projObjs), { Status: { Dropped: __enum("Project.Status", "Dropped") } });
   globalThis.Tag = Object.assign(lookup(tagObjs), { Status: { Dropped: __enum("Tag.Status", "Dropped") } });
   globalThis.Folder = lookup([]);

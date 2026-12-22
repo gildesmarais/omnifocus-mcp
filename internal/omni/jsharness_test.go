@@ -250,3 +250,19 @@ func TestDropRefusesTagWithRemainingTasks(t *testing.T) {
 		t.Errorf("result = %s", r.out)
 	}
 }
+
+// Task.byIdentifier(projectId) returns the project's root task; every task
+// lookup must refuse it rather than treat a project as a task.
+func TestProjectIDIsNotATask(t *testing.T) {
+	const want = "task p1 is a project, use kind project"
+	if r := runJS(t, scriptTasks, sample, map[string]any{"id": "p1"}); r.err == nil || r.err.Error() != want {
+		t.Errorf("tasks: err = %v, want %q", r.err, want)
+	}
+	for _, s := range []script{scriptDrop, scriptDelete} {
+		r := runJS(t, s, sample, map[string]any{"items": []map[string]any{{"kind": "task", "id": "p1"}}})
+		if r.err != nil || !strings.Contains(r.out, `"ok":false`) || !strings.Contains(r.out, want) {
+			t.Errorf("%s: out = %s err = %v", s.name, r.out, r.err)
+		}
+	}
+	wantIDs(t, runJS(t, scriptTasks, sample, map[string]any{"id": "t1"}), "t1")
+}
