@@ -167,7 +167,7 @@ Environment variables, read once at startup. Values are Go durations (`45s`, `2m
 | `OMNIFOCUS_MCP_TIMEOUT` | `30s` | one read call |
 | `OMNIFOCUS_MCP_WRITE_TIMEOUT` | `120s` | one write call |
 
-OmniFocus handles one script at a time, so the server runs one `osascript` at a time. A call queued behind another waits without using its timeout; only the client's own request deadline bounds the wait.
+OmniFocus handles one script at a time, so the server runs one `osascript` process at a time. This serializes the processes, not OmniFocus's own work: after a killed write, OmniFocus may still be running the batch. A call queued behind another does not spend its own timeout while it waits. The wait ends when the client cancels the request (`notifications/cancelled`), when it disconnects, or when the calls ahead finish, each within its own timeout, so a deep queue can wait up to the number of calls ahead times the timeout. The SDK sets no per-request deadline.
 
 ## Development
 

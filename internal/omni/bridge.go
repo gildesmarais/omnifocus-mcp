@@ -168,12 +168,16 @@ func (b *Bridge) call(ctx context.Context, s script, args, out any) error {
 	}
 	defer b.release()
 	timeout := b.timeoutFor(s)
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	parent := ctx
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	res, err := b.Runner.Run(ctx, src)
 	if err != nil {
-		if ctx.Err() != nil {
-			return fmt.Errorf("%s: %w (%s)", s.name, err, deadlineHint(s, timeout, ctx.Err()))
+		if cerr := ctx.Err(); cerr != nil {
+			if !errors.Is(err, cerr) {
+				err = fmt.Errorf("%w: %w", cerr, err)
+			}
+			return fmt.Errorf("%s: %w (%s)", s.name, err, deadlineHint(s, timeout, parent.Err() == nil))
 		}
 		return fmt.Errorf("%s: %w", s.name, err)
 	}
@@ -184,14 +188,19 @@ func (b *Bridge) call(ctx context.Context, s script, args, out any) error {
 }
 
 // deadlineHint owns the wording appended to an error from an ended context:
-// what happened and what to do. cause is the context's error.
-func deadlineHint(s script, timeout time.Duration, cause error) string {
-	what := "cancelled"
-	if errors.Is(cause, context.DeadlineExceeded) {
+// what happened and what to do. ownTimeout is true when this bridge's per-call
+// timeout fired; a caller's cancel or deadline is reported as "cancelled" and
+// gets no query-narrowing advice, since the bridge's budget was not the cause.
+func deadlineHint(s script, timeout time.Duration, ownTimeout bool) string {
+	what := "cancelled by the caller"
+	if ownTimeout {
 		what = "timed out after " + timeout.String()
 	}
 	if s.write {
 		return what + ": the batch may have partially applied in OmniFocus; re-list before retrying"
+	}
+	if !ownTimeout {
+		return what
 	}
 	return what + ": OmniFocus busy or the query too broad; narrow the filters, set a limit, or retry later"
 }
@@ -213,6 +222,9 @@ func compose(body string, args any) (string, error) {
 	return prelude + "\nJSON.stringify((" + body + ")(JSON.parse(" + string(lit) + ")))", nil
 }
 
+// killWaitDelay bounds how long Run waits for I/O to drain after osascript is killed.
+const killWaitDelay = 2 * time.Second
+
 // OsascriptRunner is the real Runner.
 type OsascriptRunner struct{}
 
@@ -229,6 +241,9 @@ function run() {
 func osascriptCmd(ctx context.Context, source string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "/usr/bin/osascript", "-l", "JavaScript", "-e", jxaWrapper)
 	cmd.Stdin = strings.NewReader(source)
+	// After the kill on ctx end, do not wait forever on pipes a child still
+	// holds: Run would keep the bridge's single slot past the timeout.
+	cmd.WaitDelay = killWaitDelay
 	return cmd
 }
 

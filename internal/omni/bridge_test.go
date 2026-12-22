@@ -165,6 +165,9 @@ func TestWriteTimeoutLongerAndWarnsOfPartialApply(t *testing.T) {
 
 func TestOsascriptSourceTravelsOnStdinNotArgv(t *testing.T) {
 	cmd := osascriptCmd(context.Background(), "SECRET-USER-DATA")
+	if cmd.WaitDelay != killWaitDelay {
+		t.Fatalf("WaitDelay = %v: a killed osascript must not hold the slot on open pipes", cmd.WaitDelay)
+	}
 	for _, a := range cmd.Args {
 		if strings.Contains(a, "SECRET") {
 			t.Fatalf("source leaked into argv: %q", a)
@@ -356,5 +359,56 @@ func TestQueuedCallBoundedByCallerCtxNotBridgeTimeout(t *testing.T) {
 	o.proceed <- struct{}{}
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+type flaky struct{ errs []error }
+
+func (f *flaky) Run(ctx context.Context, _ string) (string, error) {
+	if len(f.errs) == 0 {
+		return `[]`, nil
+	}
+	err := f.errs[0]
+	f.errs = f.errs[1:]
+	if err == context.DeadlineExceeded {
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	return "", err
+}
+
+func TestSlotReleasedAfterTimeoutAndRunnerError(t *testing.T) {
+	b := &Bridge{Runner: &flaky{errs: []error{context.DeadlineExceeded, ErrNotRunning}}, Timeout: 10 * time.Millisecond}
+	for i, want := range []error{context.DeadlineExceeded, ErrNotRunning, nil} {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		_, err := b.Perspectives(ctx)
+		cancel()
+		if !errors.Is(err, want) || (want == nil && err != nil) {
+			t.Fatalf("call %d: got %v, want %v (slot leaked?)", i, err, want)
+		}
+	}
+}
+
+func TestParentCancelIsNotReportedAsOwnTimeout(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	_, err := (&Bridge{Runner: slow{}, Timeout: time.Hour}).ListTasks(ctx, TaskFilter{})
+	if !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "timed out after") || strings.Contains(err.Error(), "narrow the filters") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// bare returns an error that does not wrap the context error.
+type bare struct{}
+
+func (bare) Run(ctx context.Context, _ string) (string, error) {
+	<-ctx.Done()
+	return "", errors.New("killed")
+}
+
+func TestContextErrorWrappedWhenRunnerDoesNotWrapIt(t *testing.T) {
+	_, err := (&Bridge{Runner: bare{}, Timeout: 10 * time.Millisecond}).ListTasks(context.Background(), TaskFilter{})
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "timed out after 10ms") {
+		t.Fatalf("got %v", err)
 	}
 }
