@@ -28,6 +28,17 @@ cd omnifocus-mcp
 make build   # produces ./omnifocus-mcp
 ```
 
+## Verify a release
+
+Each release is built by GitHub Actions from the tagged commit and ships a build-provenance attestation for the tarball and binary, an SPDX SBOM (`omnifocus-mcp_<tag>.spdx.json`, attested against the tarball) and `SHA256SUMS`.
+
+```sh
+shasum -a 256 -c SHA256SUMS
+gh attestation verify omnifocus-mcp_<version>_darwin_universal.tar.gz -R gildesmarais/omnifocus-mcp
+```
+
+The binary is not Apple-signed or notarized, so Gatekeeper warns on first run; see the `xattr` note under Install.
+
 ## Configure a client
 
 Claude Code:

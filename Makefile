@@ -40,9 +40,10 @@ build:
 VERSION ?= $(shell git describe --tags --always --dirty)
 DIST := dist
 release-build:
+	$(GO) mod verify
 	rm -rf $(DIST) && mkdir -p $(DIST)/stage
-	GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o $(DIST)/$(BIN)-arm64 .
-	GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o $(DIST)/$(BIN)-amd64 .
+	GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 $(GO) build -trimpath -buildvcs=true -ldflags "-s -w -X main.version=$(VERSION)" -o $(DIST)/$(BIN)-arm64 .
+	GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -buildvcs=true -ldflags "-s -w -X main.version=$(VERSION)" -o $(DIST)/$(BIN)-amd64 .
 	lipo -create -output $(DIST)/stage/$(BIN) $(DIST)/$(BIN)-arm64 $(DIST)/$(BIN)-amd64
 	cp LICENSE README.md $(DIST)/stage/
 	tar -C $(DIST)/stage -czf $(DIST)/$(BIN)_$(VERSION)_darwin_universal.tar.gz $(BIN) LICENSE README.md

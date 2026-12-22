@@ -14,6 +14,7 @@ All notable changes to this project are documented here. Format follows [Keep a 
 - Configurable bridge timeouts, with an actionable read-timeout error.
 - Generated tool reference in `docs/tools.md` and `docs/tools.json`.
 - Type-check of the embedded Omni JS against a hand-written declaration file; goja-based tests for it.
+- Verifiable releases: SHA-pinned workflow, build-provenance and SBOM attestations, SPDX SBOM, `SHA256SUMS`.
 - `--version` flag; release workflow publishing a universal macOS tarball and `SHA256SUMS` on `v*` tags.
 
 ### Fixed
