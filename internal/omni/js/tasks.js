@@ -13,9 +13,11 @@
   if (args.inbox === true) pool = flattenedTasks.filter(t => t.inInbox);
   else if (args.project) {
     const ps = flattenedProjects.filter(p => match(p, args.project));
-    if (ps.length === 0) return [];
+    if (ps.length === 0) throw new Error("project not found: " + args.project);
     pool = ps.flatMap(p => Array.from(p.flattenedTasks));
   }
+  // A name or id that matches nothing is a typo, not an empty result.
+  if (args.tag && !flattenedTags.some(g => match(g, args.tag))) throw new Error("tag not found: " + args.tag);
   const limit = args.limit == null ? Infinity : args.limit;
   // [test, date getter] per date field with a bound set.
   const ranges = [

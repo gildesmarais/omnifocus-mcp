@@ -198,6 +198,25 @@ func TestTasksStatusReadOnlyWhenAsked(t *testing.T) {
 	}
 }
 
+func TestTasksUnknownProjectOrTagIsAnError(t *testing.T) {
+	for _, tc := range []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"project": "Nope"}, "project not found: Nope"},
+		{map[string]any{"tag": "nope"}, "tag not found: nope"},
+	} {
+		if r := runJS(t, scriptTasks, sample, tc.args); r.err == nil || r.err.Error() != tc.want {
+			t.Errorf("%v: err = %v, want %q", tc.args, r.err, tc.want)
+		}
+	}
+	// A known project or tag with no matching tasks stays an empty list, not an error.
+	wantIDs(t, runJS(t, scriptTasks, sample, map[string]any{"project": "Alpha", "search": "zzz"}))
+	empty := fakeWorld{Projects: sample.Projects, Tags: sample.Tags}
+	wantIDs(t, runJS(t, scriptTasks, empty, map[string]any{"project": "Alpha"}))
+	wantIDs(t, runJS(t, scriptTasks, empty, map[string]any{"tag": "home"}))
+}
+
 func TestDeleteRefusesProjectWithRemainingTasks(t *testing.T) {
 	w := sample
 	w.Projects = append(append([]fakeNamed{}, sample.Projects...), fakeNamed{"p3", "Done"})
