@@ -195,19 +195,21 @@ func waitFault(s script, err error) *Fault {
 }
 
 // endedFault owns the failure of a call whose context ended while the script
-// ran. A write may have half-applied whatever ended it, so it is partial and
-// the message names timeout or cancel. A read is timeout when this bridge's
+// ran. A write that had started may have half-applied whatever ended it, so it
+// is partial and the message names timeout or cancel; one that never started
+// (the Runner says so with notStarted) is plain timeout or cancelled. A read is timeout when this bridge's
 // per-call timeout fired (ownTimeout), cancelled when the caller's context
 // ended, since the bridge's budget was then not the cause.
 func endedFault(s script, timeout time.Duration, ownTimeout bool, cerr, runErr error) *Fault {
 	if !errors.Is(runErr, cerr) {
 		runErr = fmt.Errorf("%w: %w", cerr, runErr)
 	}
+	started := !errors.As(runErr, new(*notStarted))
 	what, code := "cancelled by the caller", CodeCancelled
 	if ownTimeout {
 		what, code = "timed out after "+timeout.String(), CodeTimeout
 	}
-	if s.write {
+	if s.write && started {
 		what += "; the batch may have partially applied"
 		code = CodePartial
 	}
@@ -259,9 +261,16 @@ func osascriptCmd(ctx context.Context, source string) *exec.Cmd {
 // Run implements Runner.
 func (OsascriptRunner) Run(ctx context.Context, source string) (string, error) {
 	cmd := osascriptCmd(ctx, source)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	var stdout bytes.Buffer
+	stderr := &headWriter{limit: maxStderr}
+	cmd.Stdout, cmd.Stderr = &stdout, stderr
+	if err := cmd.Start(); err != nil {
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		return "", &notStarted{fmt.Errorf("osascript: %w", err)}
+	}
+	if err := cmd.Wait(); err != nil {
 		if ctx.Err() != nil {
 			return "", fmt.Errorf("osascript: %w", ctx.Err())
 		}
@@ -270,41 +279,89 @@ func (OsascriptRunner) Run(ctx context.Context, source string) (string, error) {
 	return strings.TrimSpace(stdout.String()), nil
 }
 
+// notStarted marks a Runner failure from before the script began to run, so a
+// write that failed with it cannot have applied anything.
+type notStarted struct{ err error }
+
+func (e *notStarted) Error() string { return e.err.Error() }
+func (e *notStarted) Unwrap() error { return e.err }
+
+// maxStderr bounds the stderr kept from one osascript run; the head holds the
+// error, and a runaway script must not grow memory or the scan in scriptFault.
+const maxStderr = 64 << 10
+
+// headWriter keeps the first limit bytes written and notes that the rest was dropped.
+type headWriter struct {
+	buf   bytes.Buffer
+	limit int
+	cut   bool
+}
+
+func (w *headWriter) Write(p []byte) (int, error) {
+	room := max(w.limit-w.buf.Len(), 0)
+	if room >= len(p) {
+		w.buf.Write(p)
+		return len(p), nil
+	}
+	w.buf.Write(p[:room])
+	w.cut = true
+	return len(p), nil
+}
+
+func (w *headWriter) String() string {
+	if w.cut {
+		return w.buf.String() + " [stderr truncated]"
+	}
+	return w.buf.String()
+}
+
 // classify maps osascript stderr to actionable errors. A script reports its
-// own failures through the prelude's fail(): a JSON fault as the error text.
+// own failures through the prelude's fail(): a JSON fault as the error text. A
+// fault found there wins, since its message may contain anything (a project
+// named "-600"); the permission and not-running texts are tried only without one.
 func classify(stderr string, cause error) error {
+	if f := scriptFault(stderr); f != nil {
+		return f
+	}
 	switch {
 	case strings.Contains(stderr, "-1743") || strings.Contains(stderr, "Not authorized"):
 		return ErrNotAuthorized
 	case strings.Contains(stderr, "-600") || strings.Contains(stderr, "isn't running"):
 		return ErrNotRunning
 	}
-	if f := scriptFault(stderr); f != nil {
-		return f
-	}
 	return fmt.Errorf("osascript: %w: %s", cause, strings.TrimSpace(stderr))
 }
 
-// scriptFault finds the fault a script threw at the top level (fail() in the
-// prelude) in osascript's stderr, e.g.
-// `execution error: Error: Error: {"code":"not_found",...} undefined:79:61 (3)`.
-// The text around the JSON varies with the OmniFocus version (repeated
-// "Error: " prefixes, a trailing position and code), so it takes the first
-// JSON object that has a code and a message and ignores the rest.
+// faultStart is how fail() in the prelude begins a fault: code first.
+const faultStart = `{"code":`
+
+// maxFaultAttempts bounds how many candidate starts scriptFault decodes, so
+// stderr full of look-alikes costs a fixed amount.
+const maxFaultAttempts = 8
+
+// scriptFault finds the fault a script threw at the top level in osascript's
+// stderr, e.g. `execution error: Error: Error: {"code":"not_found",...}
+// undefined:79:61 (3)`. The text around the JSON varies with the OmniFocus
+// version (repeated "Error: " prefixes, a trailing position and code), so it
+// decodes at the first `{"code":` that holds a fault with a code and a message
+// and ignores the rest.
 func scriptFault(stderr string) *Fault {
-	for i := 0; i < len(stderr); i++ {
-		if stderr[i] != '{' {
-			continue
+	rest := stderr
+	for range maxFaultAttempts {
+		i := strings.Index(rest, faultStart)
+		if i < 0 {
+			return nil
 		}
-		var probe struct{ Code, Message string }
+		rest = rest[i:]
 		var raw json.RawMessage
-		if json.NewDecoder(strings.NewReader(stderr[i:])).Decode(&raw) != nil || json.Unmarshal(raw, &probe) != nil || probe.Code == "" || probe.Message == "" {
-			continue
+		var probe struct{ Code, Message string }
+		if json.NewDecoder(strings.NewReader(rest)).Decode(&raw) == nil && json.Unmarshal(raw, &probe) == nil && probe.Code != "" && probe.Message != "" {
+			var f Fault
+			if json.Unmarshal(raw, &f) == nil {
+				return &f
+			}
 		}
-		var f Fault
-		if json.Unmarshal(raw, &f) == nil {
-			return &f
-		}
+		rest = rest[len(faultStart):]
 	}
 	return nil
 }

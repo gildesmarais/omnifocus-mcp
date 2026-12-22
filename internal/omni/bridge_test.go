@@ -475,3 +475,98 @@ func TestWaitingForTheSlotIsNeverPartial(t *testing.T) {
 		t.Fatalf("got %+v", f)
 	}
 }
+
+// fail() starts a fault with its code, the one place scriptFault decodes from.
+func TestFailThrowsCodeFirst(t *testing.T) {
+	r := runJS(t, scriptTasks, sample, map[string]any{"project": "Nope"})
+	if r.err == nil || !strings.HasPrefix(r.err.Error(), faultStart) {
+		t.Fatalf("a script fault must start with %s: %v", faultStart, r.err)
+	}
+}
+
+// A project named like an osascript code stays not_found: the fault wins over the text around it.
+func TestClassifyFaultBeatsStderrCodes(t *testing.T) {
+	cause := errors.New("exit status 1")
+	for _, name := range []string{"-600", "-1743", "Not authorized", "isn't running"} {
+		stderr := osascriptStderr(`{"code":"not_found","message":"project not found: ` + name + `","object":"project"}`)
+		if f := FaultOf(classify(stderr, cause)); f.Code != CodeNotFound {
+			t.Errorf("%s: got %+v", name, f)
+		}
+	}
+	// Without a fault the texts still map to unavailable.
+	if f := FaultOf(classify("execution error: OmniFocus got an error: Application isn't running. (-600)", cause)); f.Code != CodeUnavailable {
+		t.Errorf("not running: %+v", f)
+	}
+	if f := FaultOf(classify("execution error: Not authorized to send Apple events to OmniFocus. (-1743)", cause)); f.Code != CodeUnavailable {
+		t.Errorf("not authorized: %+v", f)
+	}
+}
+
+// Brace-heavy stderr costs a bounded amount, in the decoder and in the runner's cap.
+func TestScriptFaultIsBoundedOnHostileStderr(t *testing.T) {
+	for name, stderr := range map[string]string{
+		"braces":     strings.Repeat("{", 200_000),
+		"nested":     strings.Repeat(`{"code":`, 25_000),
+		"lookalikes": strings.Repeat(`{"code":"x","message":"`, 8_000),
+		"fault last": strings.Repeat(`{"code":{`, 20_000) + `{"code":"not_found","message":"m"}`,
+	} {
+		start := time.Now()
+		got := classify(stderr, errors.New("exit status 1"))
+		if d := time.Since(start); d > 500*time.Millisecond {
+			t.Errorf("%s: took %v", name, d)
+		}
+		if f := FaultOf(got); f.Code != CodeInternal && name != "lookalikes" {
+			t.Errorf("%s: %+v", name, f.Code)
+		}
+	}
+}
+
+func TestHeadWriterKeepsTheHead(t *testing.T) {
+	w := &headWriter{limit: 10}
+	n, err := w.Write([]byte(strings.Repeat("a", 6)))
+	n2, _ := w.Write([]byte(strings.Repeat("b", 6)))
+	n3, _ := w.Write([]byte("c"))
+	if err != nil || n != 6 || n2 != 6 || n3 != 1 || w.String() != "aaaaaabbbb [stderr truncated]" {
+		t.Fatalf("%q", w.String())
+	}
+	if w := (&headWriter{limit: 10}); func() string { w.Write([]byte("abc")); return w.String() }() != "abc" {
+		t.Fatal("short output must be kept whole")
+	}
+}
+
+// partial needs the script to have started: a write the runner never started is timeout or cancelled.
+type neverStarted struct{}
+
+func (neverStarted) Run(ctx context.Context, _ string) (string, error) {
+	<-ctx.Done()
+	return "", &notStarted{ctx.Err()}
+}
+
+func TestWriteThatNeverStartedIsNotPartial(t *testing.T) {
+	_, err := (&Bridge{Runner: neverStarted{}, WriteTimeout: 10 * time.Millisecond}).AddTasks(context.Background(), []TaskAdd{{Name: "x"}})
+	if f := FaultOf(err); f.Code != CodeTimeout || strings.Contains(f.Message, "partially") || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("timeout before start: %+v", f)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = (&Bridge{Runner: neverStarted{}}).AddTasks(ctx, []TaskAdd{{Name: "x"}})
+	if f := FaultOf(err); f.Code != CodeCancelled || strings.Contains(f.Message, "partially") {
+		t.Fatalf("cancel before start: %+v", f)
+	}
+	// Started (an ordinary runner error from a running script) stays partial.
+	_, err = (&Bridge{Runner: slow{}, WriteTimeout: 10 * time.Millisecond}).AddTasks(context.Background(), []TaskAdd{{Name: "x"}})
+	if f := FaultOf(err); f.Code != CodePartial {
+		t.Fatalf("timeout after start: %+v", f)
+	}
+}
+
+// The real runner reports a cancelled start as notStarted.
+func TestOsascriptRunnerCancelledBeforeStartIsNotStarted(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := OsascriptRunner{}.Run(ctx, "x")
+	var ns *notStarted
+	if !errors.As(err, &ns) {
+		t.Fatalf("got %v", err)
+	}
+}

@@ -81,11 +81,12 @@ func faultOf(err error) *omni.Fault {
 }
 
 // failure is the tool result of a failed call: the Fault as JSON in the text
-// content (what a model reads) and as structured content (what code reads).
+// content. It carries no structured content, since clients validate that
+// against the tool's output schema, which describes a success.
 func failure(f *omni.Fault) *mcp.CallToolResult {
 	raw, err := json.Marshal(f)
 	if err != nil {
 		raw = []byte(`{"code":"internal","message":"unencodable failure","hint":"Report this."}`)
 	}
-	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}, StructuredContent: json.RawMessage(raw)}
+	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}}
 }

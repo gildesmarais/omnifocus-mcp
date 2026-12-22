@@ -44,7 +44,8 @@ func (f *Fault) Unwrap() error { return f.cause }
 // optional object (what was not found: task, project, tag, folder) and an
 // optional hint where the script knows the reason better than the table. A
 // missing hint comes from hintFor, so scripts never own the wording of a hint
-// they have no special knowledge of.
+// they have no special knowledge of. An unknown or missing code is internal and
+// an empty message gets a default, so a caller never sees a blank fault.
 func (f *Fault) UnmarshalJSON(b []byte) error {
 	var w struct {
 		Code    Code   `json:"code"`
@@ -55,14 +56,23 @@ func (f *Fault) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, &w); err != nil {
 		return err
 	}
-	if w.Code == "" {
+	if !knownCodes[w.Code] {
 		w.Code = CodeInternal
+	}
+	if strings.TrimSpace(w.Message) == "" {
+		w.Message = "OmniFocus reported a failure without a message"
 	}
 	if w.Hint == "" {
 		w.Hint = hintFor(w.Code, w.Object)
 	}
 	*f = Fault{Code: w.Code, Message: w.Message, Hint: w.Hint}
 	return nil
+}
+
+// knownCodes are the codes a script may report; anything else is internal.
+var knownCodes = map[Code]bool{
+	CodeNotFound: true, CodeAmbiguous: true, CodeInvalid: true, CodeTimeout: true, CodeCancelled: true,
+	CodeRefused: true, CodePartial: true, CodeUnavailable: true, CodeInternal: true,
 }
 
 // hintFor is the one table of default hints. object names what a not_found
@@ -106,17 +116,40 @@ func faultf(code Code, object, format string, args ...any) *Fault {
 }
 
 // InvalidArgument marks a validation failure as invalid_argument. An error that
-// already carries a Fault keeps that code (an unknown or ambiguous tag found
-// while validating). It returns nil for nil.
+// is just a Fault, alone or wrapped, keeps that code (an unknown or ambiguous
+// tag found while validating); several causes joined are invalid_argument.
+// It returns nil for nil.
 func InvalidArgument(err error) error {
 	if err == nil {
 		return nil
 	}
-	var f *Fault
-	if errors.As(err, &f) {
+	if loneFault(err) != nil {
 		return FaultOf(err)
 	}
 	return &Fault{Code: CodeInvalid, Message: err.Error(), Hint: hintFor(CodeInvalid, ""), cause: err}
+}
+
+// loneFault returns the Fault err consists of: err itself, or the only cause
+// down a chain of single wraps (a join of one error counts). It is nil for no
+// Fault, or for several joined causes.
+func loneFault(err error) *Fault {
+	for err != nil {
+		switch e := err.(type) {
+		case *Fault:
+			return e
+		case interface{ Unwrap() error }:
+			err = e.Unwrap()
+		case interface{ Unwrap() []error }:
+			errs := e.Unwrap()
+			if len(errs) != 1 {
+				return nil
+			}
+			err = errs[0]
+		default:
+			return nil
+		}
+	}
+	return nil
 }
 
 // FaultOf maps any error to its Fault, the one place that does. A Fault in the

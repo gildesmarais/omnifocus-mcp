@@ -49,15 +49,6 @@ func TestFaultOfMapsEveryCode(t *testing.T) {
 	}
 }
 
-// A Fault inside a joined validation error keeps its code and the full text.
-func TestInvalidArgumentKeepsFaultCode(t *testing.T) {
-	err := InvalidArgument(errors.Join(errors.New("a: bad"), faultf(CodeAmbiguous, "tag", "tags: %q is ambiguous", "x")))
-	f := FaultOf(err)
-	if f.Code != CodeAmbiguous || !strings.Contains(f.Message, "a: bad") || !strings.Contains(f.Message, "ambiguous") {
-		t.Fatalf("got %+v", f)
-	}
-}
-
 // A script's fault decodes with the table's hint unless it brings its own.
 func TestFaultDecodesScriptFault(t *testing.T) {
 	var f Fault
@@ -69,5 +60,42 @@ func TestFaultDecodesScriptFault(t *testing.T) {
 	}
 	if err := f.UnmarshalJSON([]byte(`{"message":"m"}`)); err != nil || f.Code != CodeInternal || f.Hint == "" {
 		t.Fatalf("a script error without a code is internal: %+v %v", f, err)
+	}
+}
+
+// A script fault with an unknown code is internal; an empty message gets a default text.
+func TestFaultDecodeNormalizes(t *testing.T) {
+	var f Fault
+	if err := f.UnmarshalJSON([]byte(`{"code":"exploded","message":"m"}`)); err != nil || f.Code != CodeInternal || f.Message != "m" || f.Hint == "" {
+		t.Fatalf("unknown code: %+v %v", f, err)
+	}
+	if err := f.UnmarshalJSON([]byte(`{"code":"not_found","message":"  ","object":"tag"}`)); err != nil || f.Code != CodeNotFound || strings.TrimSpace(f.Message) == "" || !strings.Contains(f.Hint, "list_tags") {
+		t.Fatalf("empty message: %+v %v", f, err)
+	}
+}
+
+// Only a lone Fault keeps its code through InvalidArgument; several causes joined are invalid_argument.
+func TestInvalidArgumentOnlyLoneFaultKeepsCode(t *testing.T) {
+	amb := faultf(CodeAmbiguous, "tag", "tags: %q is ambiguous", "x")
+	nf := faultf(CodeNotFound, "tag", "tags: unknown tag %q", "y")
+	for name, tc := range map[string]struct {
+		err  error
+		want Code
+	}{
+		"lone":               {amb, CodeAmbiguous},
+		"wrapped once":       {fmt.Errorf("item 2: %w", amb), CodeAmbiguous},
+		"join of one":        {errors.Join(nil, amb), CodeAmbiguous},
+		"fault and plain":    {errors.Join(errors.New("a: bad"), amb), CodeInvalid},
+		"two faults":         {errors.Join(amb, nf), CodeInvalid},
+		"plain":              {errors.New("a: bad"), CodeInvalid},
+		"join of fault pair": {fmt.Errorf("ctx: %w", errors.Join(amb, nf)), CodeInvalid},
+	} {
+		f := FaultOf(InvalidArgument(tc.err))
+		if f.Code != tc.want {
+			t.Errorf("%s: got %s, want %s", name, f.Code, tc.want)
+		}
+		if tc.want == CodeInvalid && (!strings.Contains(f.Message, "ambiguous") && !strings.Contains(f.Message, "a: bad")) {
+			t.Errorf("%s: message lost the causes: %q", name, f.Message)
+		}
 	}
 }

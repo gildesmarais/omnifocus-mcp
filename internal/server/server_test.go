@@ -435,21 +435,21 @@ func TestInitializeInstructions(t *testing.T) {
 	}
 }
 
-// failureOf decodes a failed call's {code, message, hint} from both the text and the structured content.
+// failureOf decodes a failed call's {code, message, hint} from its text content;
+// an error result has no structured content (clients validate that against the output schema).
 func failureOf(t *testing.T, r *mcp.CallToolResult) omni.Fault {
 	t.Helper()
 	if !r.IsError || len(r.Content) != 1 {
 		t.Fatalf("want one error content, got %+v", r)
 	}
-	var fromText, fromStructured struct {
+	if r.StructuredContent != nil {
+		t.Fatalf("an error result must not carry structuredContent: %v", r.StructuredContent)
+	}
+	var fromText struct {
 		Code, Message, Hint string
 	}
-	raw, _ := json.Marshal(r.StructuredContent)
 	if err := json.Unmarshal([]byte(r.Content[0].(*mcp.TextContent).Text), &fromText); err != nil {
 		t.Fatalf("text content is not the fault JSON: %v", err)
-	}
-	if err := json.Unmarshal(raw, &fromStructured); err != nil || fromText != fromStructured {
-		t.Fatalf("text %+v and structured %+v differ (%v)", fromText, fromStructured, err)
 	}
 	return omni.Fault{Code: omni.Code(fromText.Code), Message: fromText.Message, Hint: fromText.Hint}
 }
@@ -525,5 +525,21 @@ func TestListsReportTruncation(t *testing.T) {
 	out, _, _ = call(t, proj, "list_projects", map[string]any{"limit": 1})
 	if len(out["projects"].([]any)) != 1 || out["truncated"] != true || out["hint"] == "" {
 		t.Fatalf("list_projects: %v", out)
+	}
+}
+
+// limit 0 asks for no rows: any row there is means truncated, none means a plain empty list.
+func TestListLimitZeroTruncation(t *testing.T) {
+	out, r, _ := call(t, `[{"id":"a","name":"n","status":"Available","tags":[]}]`, "list_tasks", map[string]any{"limit": 0})
+	if r.IsError || len(out["tasks"].([]any)) != 0 || out["truncated"] != true {
+		t.Fatalf("limit 0 with rows: %v", out)
+	}
+	out, _, _ = call(t, `[]`, "list_tasks", map[string]any{"limit": 0})
+	if _, cut := out["truncated"]; cut || len(out["tasks"].([]any)) != 0 {
+		t.Fatalf("limit 0 without rows: %v", out)
+	}
+	out, _, _ = call(t, `[{"id":"a","name":"n","status":"Active","tags":[]}]`, "list_projects", map[string]any{"limit": 0})
+	if len(out["projects"].([]any)) != 0 || out["truncated"] != true {
+		t.Fatalf("list_projects limit 0: %v", out)
 	}
 }

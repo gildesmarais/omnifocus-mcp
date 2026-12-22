@@ -10,7 +10,7 @@ Hand-written companion to the generated [tool reference](tools.md). The referenc
 - `null` on a field that cannot be cleared is rejected by the schema and fails the whole call before any script runs; only clearable fields accept `null` per item. The same holds for any value outside a field's schema: a repetition `scheduleType` or `anchor`, review `unit` or project `type` not in the listed names, a negative `estimatedMinutes`, `steps` below 1. `limit: null` (all) is the one `null` the list tools accept.
 - Invalid input is rejected before any script runs.
 - Batch tools apply items in order and return one result per item (`ok` or `error`). One failing item never aborts the batch.
-- Every failure, a whole call (`isError` result) or one batch item (`error`), is one object `{code, message, hint}`, as JSON in the text content and in `structuredContent` for a whole call. Branch on `code`, read `message`, do what `hint` says.
+- Every failure, a whole call (`isError` result) or one batch item (`error`), is one object `{code, message, hint}`, as JSON in the text content of an `isError` result (which has no `structuredContent`, so it never has to fit the tool's output schema). Branch on `code`, read `message`, do what `hint` says.
 
   | code | meaning | typical hint |
   | --- | --- | --- |
@@ -20,7 +20,7 @@ Hand-written companion to the generated [tool reference](tools.md). The referenc
   | `refused` | a guard stopped it: a tag with remaining tasks cannot be dropped; `delete` of a non-empty or not-dropped object | drop it instead, or what the guard names |
   | `timeout` | a read ran past its limit, or the call waited too long for an earlier call | narrow the filters or set a limit; retry later |
   | `cancelled` | the caller cancelled a read or its wait | call again if still needed |
-  | `partial` | a write died (timeout or cancel, named in the message) after it started and may have half-applied | list the affected objects before retrying |
+  | `partial` | a write died (timeout or cancel, named in the message) after osascript started and may have half-applied; a write that never started is `timeout` or `cancelled` | list the affected objects before retrying |
   | `unavailable` | OmniFocus is not running, or Automation is not allowed | tell the user: open OmniFocus / allow Automation |
   | `internal` | anything else, including an error OmniFocus raised that has no code | retry once, then report the message |
 - Getters are per type (`get_task`, `get_project`, `get_tag`, `get_folder`) rather than one `get`, so each has a precise output schema instead of a union.
