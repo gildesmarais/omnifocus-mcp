@@ -111,6 +111,27 @@ func TestLiveTaskWrites(t *testing.T) {
 		t.Fatalf("tag add: %+v", x.Tags)
 	}
 
+	// Read filters: project (id and name) and tag must each return the task,
+	// combined with completed:false so a filter that yields [] fails.
+	no := false
+	for label, f := range map[string]TaskFilter{
+		"project id":   {Project: sandbox, Completed: &no},
+		"project name": {Project: "MCP Sandbox", Completed: &no},
+		"tag":          {Tag: tag.ID, Completed: &no},
+	} {
+		got, err := b.ListTasks(ctx, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, x := range got {
+			found = found || x.ID == c
+		}
+		if !found {
+			t.Errorf("list_tasks %s filter: task %s missing from %d results", label, c, len(got))
+		}
+	}
+
 	okAll(edit("edit: clear defer/untag", TaskEdit{ID: a, Defer: null, Note: null, Flagged: new(false)}, TaskEdit{ID: c, Tags: &TagEdit{Remove: []string{tag.ID}}}), 2)
 	if x := get(a); x.Defer != "" || x.Note != "" || x.Flagged || x.Due == "" {
 		t.Fatalf("after clear: %+v", x)
