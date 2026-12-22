@@ -17,9 +17,18 @@ var (
 	destructive    = &mcp.ToolAnnotations{DestructiveHint: new(true), OpenWorldHint: new(false)}
 )
 
+// instructions are the cross-tool rules no single tool description owns. The
+// per-tool contract stays in the descriptions and schemas, the full one in README.md.
+const instructions = `OmniFocus via Omni Automation. Ids are OmniFocus primary keys; where a tool says so, project, tag and folder references also take an exact name.
+Dates are ISO 8601; without an offset they are local time.
+Patches: an omitted field is unchanged; null clears, only on fields that say so. Any other null, or any schema violation, rejects the whole call before a script runs.
+Batch tools return one result per item, in order; a failing item never aborts the rest, and the edits within one item are not atomic.
+Calls run one at a time. After a read timeout, narrow the filters or set a limit. A timed-out write may have applied wholly or partly: list the affected objects before retrying.
+drop is reversible, delete is not: use delete only on explicit intent.`
+
 // New builds the MCP server with every implemented tool registered.
 func New(b *omni.Bridge, version string) *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "omnifocus-mcp", Version: version}, nil)
+	s := mcp.NewServer(&mcp.Implementation{Name: "omnifocus-mcp", Version: version}, &mcp.ServerOptions{Instructions: instructions})
 	addReadTools(s, b)
 	addWriteTools(s, b)
 	addStructureTools(s, b)

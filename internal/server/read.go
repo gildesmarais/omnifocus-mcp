@@ -61,7 +61,7 @@ func nonNil[T any](s []T) []T {
 func addReadTools(s *mcp.Server, b *omni.Bridge) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_perspectives",
-		Description: "List OmniFocus perspectives. Built-in ones have a null id and builtin=true.",
+		Description: "List perspectives. Built-in ones have id null and builtin true.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ noIn) (*mcp.CallToolResult, listPerspectivesOut, error) {
 		ps, err := b.Perspectives(ctx)
@@ -69,7 +69,7 @@ func addReadTools(s *mcp.Server, b *omni.Bridge) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_tasks",
-		Description: "List tasks. Filters are AND-combined. *_after bounds are on or after, *_before bounds on or before; a date-only value covers its whole local day, and a task without that date never matches. Nothing hides completed or dropped tasks unless a filter does (available, completed, dropped); completed_* bounds match completed tasks only. A project or tag that matches no existing project or tag is an error (\"project not found: ...\"), not an empty list. Limit defaults to 50; null returns all.",
+		Description: "List tasks; filters AND-combine and nothing is hidden by default (completed and dropped tasks included). Bounds are inclusive; a date-only value spans its local day; a task without that date never matches; completed_* bounds match completed tasks only. project and tag take an id or exact name; an unknown one is an error (\"project not found: ...\"), not an empty list. Contradictory filters are rejected. limit defaults to 50; null returns all.",
 		Annotations: readOnly,
 		InputSchema: withLimitDefault[omni.TaskFilter](),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in omni.TaskFilter) (*mcp.CallToolResult, listTasksOut, error) {
@@ -78,7 +78,7 @@ func addReadTools(s *mcp.Server, b *omni.Bridge) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_projects",
-		Description: "List projects, optionally filtered by status, folder, search or review_due_before (next review on or before a date). Records include reviewInterval, nextReviewDate and lastReviewDate. Limit defaults to 50; null returns all.",
+		Description: "List projects, filtered by status (Active, OnHold, Done, Dropped), folder (id or exact name, subfolders included), search or review_due_before (next review on or before a date; with status Active this is the review queue). limit defaults to 50; null returns all.",
 		Annotations: readOnly,
 		InputSchema: withLimitDefault[omni.ProjectFilter](),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in omni.ProjectFilter) (*mcp.CallToolResult, listProjectsOut, error) {
@@ -87,7 +87,7 @@ func addReadTools(s *mcp.Server, b *omni.Bridge) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_tags",
-		Description: "List tags with status and remainingTasks.",
+		Description: "List tags with status, parent and remainingTasks.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ noIn) (*mcp.CallToolResult, listTagsOut, error) {
 		ts, err := b.ListTags(ctx)
@@ -101,7 +101,7 @@ func addReadTools(s *mcp.Server, b *omni.Bridge) {
 		fs, err := b.ListFolders(ctx)
 		return nil, listFoldersOut{Folders: nonNil(fs)}, err
 	})
-	addGet(s, "get_task", "Get one task by id; errors if not found.", b.GetTask)
+	addGet(s, "get_task", "Get one task by id; errors if not found or if the id is a project.", b.GetTask)
 	addGet(s, "get_project", "Get one project by id; errors if not found.", b.GetProject)
 	addGet(s, "get_tag", "Get one tag by id; errors if not found.", b.GetTag)
 	addGet(s, "get_folder", "Get one folder by id; errors if not found.", b.GetFolder)

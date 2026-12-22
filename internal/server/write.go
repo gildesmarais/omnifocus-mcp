@@ -115,7 +115,7 @@ func writeSchema[In any](withClear bool) *jsonschema.Schema {
 func addWriteTools(s *mcp.Server, b *omni.Bridge) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "add_tasks",
-		Description: "Create tasks in one batch. Each task goes to the inbox unless project or parent is given. Optional estimatedMinutes, repetition {rule (RRULE), scheduleType, anchor, catchUp}, sequential and completedByChildren. Returns one result per task (id, ok/error, task record); a bad item does not stop the others.",
+		Description: "Create tasks in one batch. A task goes to the inbox unless project (id) or parent (task id) is given. Tags by id or exact name. repetition needs all of rule (RRULE), scheduleType, anchor, catchUp. Returns one result per task (id, ok/error, task record).",
 		Annotations: notDestructive,
 		InputSchema: writeSchema[addTasksIn](false),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in addTasksIn) (*mcp.CallToolResult, taskWriteOut, error) {
@@ -124,7 +124,7 @@ func addWriteTools(s *mcp.Server, b *omni.Bridge) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "edit_tasks",
-		Description: "Patch tasks in one batch: name, note, flagged, defer/due/planned (null clears), complete or uncomplete, move to a project, the inbox or a parent task, tags add/remove by id or name, estimatedMinutes and repetition (null clears), sequential, completedByChildren, restore true to un-drop a dropped task (not with complete). Returns one result per patch (id, ok/error, updated task record).",
+		Description: "Patch tasks in one batch; null clears note, defer/due/planned, estimatedMinutes and repetition. Also: name, flagged, complete or uncomplete, move to a project, the inbox or a parent task, tags {add, remove} by id or name, sequential, completedByChildren, restore true to un-drop a task (not with complete). Returns one result per patch (id, ok/error, updated task).",
 		Annotations: notDestructive,
 		InputSchema: writeSchema[editTasksIn](true),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in editTasksIn) (*mcp.CallToolResult, taskWriteOut, error) {
