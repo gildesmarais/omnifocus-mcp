@@ -14,7 +14,7 @@
   else if (args.project) {
     const ps = flattenedProjects.filter(p => match(p, args.project));
     if (ps.length === 0) return [];
-    pool = ps.flatMap(p => p.flattenedTasks);
+    pool = ps.flatMap(p => Array.from(p.flattenedTasks));
   }
   const limit = args.limit == null ? Infinity : args.limit;
   // [test, date getter] per date field with a bound set.
