@@ -5,6 +5,7 @@ MISE := $(shell command -v mise >/dev/null 2>&1 && printf 'mise exec -- ')
 GO := $(MISE)go
 GOFMT := $(MISE)gofmt
 GREMLINS := $(MISE)gremlins
+TSC := $(MISE)tsc
 PKG ?= .
 DIFF ?=
 TIMEOUT_COEF ?= 30
@@ -19,6 +20,7 @@ lint:
 	if [ -n "$$files" ]; then printf '%s\n' "$$files"; exit 1; fi
 	$(GO) vet ./...
 	$(GO) vet -tags live ./...
+	$(TSC) --noEmit -p types/tsconfig.json
 
 lintfix:
 	$(GOFMT) -w .

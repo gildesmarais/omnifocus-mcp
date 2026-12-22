@@ -1,4 +1,4 @@
-(function (args) {
+(/** @param {ScriptArgs} args */ function (args) {
   // args.items: {kind, id}. Reversible. A tag may be dropped only without remaining tasks.
   return eachItem(args.items, p => {
     const o = find(p.kind, p.id);

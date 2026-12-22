@@ -266,3 +266,19 @@ func TestProjectIDIsNotATask(t *testing.T) {
 	}
 	wantIDs(t, runJS(t, scriptTasks, sample, map[string]any{"id": "t1"}), "t1")
 }
+
+// Omni collections have numeric indices (and no Array methods beyond the few
+// OmniCollection in types/omnifocus.d.ts declares); the fake must keep both.
+func TestCollectionsAreIndexable(t *testing.T) {
+	const body = `(function (args) {
+  const c = flattenedTasks;
+  return [c[0].id.primaryKey, c[c.length - 1].id.primaryKey, flattenedProjects[1].flattenedTasks[0].id.primaryKey, c[2].tags[1].id.primaryKey, Array.isArray(c), c[c.length] === undefined];
+})`
+	r := runBody(t, body, sample, map[string]any{})
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	if want := `["t1","t6","t3","g2",false,true]`; r.out != want {
+		t.Errorf("out = %s, want %s", r.out, want)
+	}
+}

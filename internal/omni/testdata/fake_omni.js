@@ -1,11 +1,12 @@
+// @ts-nocheck (the fake builds partial objects and assigns globals; types/conformance.js checks its collections against types/omnifocus.d.ts instead)
 // A fake Omni Automation world for the jsharness tests: just enough of the
 // OmniFocus object model for the embedded scripts to run in a plain JS engine.
 //
 // Fidelity rules, verified against the live app:
 //  - Omni collections (flattenedTasks, p.flattenedTasks, t.tags, tag.remainingTasks...)
-//    are iterable and have map/filter/some/forEach/length, but are NOT Arrays
-//    (Array.isArray is false); map and filter return real Arrays. Methods they
-//    lack here throw, so a script cannot lean on an Array-only method unnoticed.
+//    are iterable with length, index access and map/filter/some/forEach, but are
+//    NOT Arrays (Array.isArray is false); map and filter return real Arrays.
+//    Methods they lack here throw, so a script cannot lean on an Array-only method unnoticed.
 //  - Every property read on a task bumps __reads[name], so tests can assert that
 //    a filter does not touch an expensive property it does not need.
 var __reads = {}, __deleted = [];
@@ -19,6 +20,7 @@ function __collection(items) {
     forEach: f => { items.forEach(f); },
     [Symbol.iterator]: () => items[Symbol.iterator]()
   };
+  Object.assign(c, items); // index access, as live Omni collections have
   return c;
 }
 

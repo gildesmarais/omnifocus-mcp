@@ -1,4 +1,4 @@
-(function (args) {
+(/** @param {ScriptArgs} args */ function (args) {
   // args.items: validated patches. Every lookup and guard runs before the first
   // mutation so a bad target leaves the object untouched.
   return eachItem(args.items, p => {

@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "es2024",
+    "lib": ["es2024"],
+    "types": [],
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "useUnknownInCatchVariables": false,
+    "skipLibCheck": true
+  },
+  "files": ["omnifocus.d.ts"],
+  "include": ["../internal/omni/js/*.js", "../internal/omni/testdata/fake_omni.js", "conformance.js"]
+}

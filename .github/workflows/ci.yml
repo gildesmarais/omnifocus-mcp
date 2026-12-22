@@ -10,7 +10,12 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      # One toolchain pin for local and CI: mise.toml. Install only what the
+      # gate needs (not gremlins, which builds from source); exec must not
+      # auto-install the rest either.
+      - uses: jdx/mise-action@v5
         with:
-          go-version-file: go.mod
+          install_args: go node npm:typescript
       - run: make lint check build
+        env:
+          MISE_EXEC_AUTO_INSTALL: "false"

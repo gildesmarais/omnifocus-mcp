@@ -1,8 +1,10 @@
-(function (args) {
+(/** @param {ScriptArgs} args */ function (args) {
   // Serves list_projects and get_project (args.id).
 
+  /** @param {Project} p */
   function shape(p) {
     const ts = statusName(p.taskStatus);
+    /** @type {Output} */
     const o = {
       id: p.id.primaryKey, name: p.name, status: statusName(p.status), flagged: p.flagged,
       type: projectType(p), completedByChildren: p.completedByChildren, available: OK.has(ts),
@@ -23,6 +25,7 @@
     return p ? [shape(p)] : [];
   }
   const search = args.search ? args.search.toLowerCase() : null;
+  /** @param {Project} p */
   const inFolder = p => {
     for (let f = p.parentFolder; f; f = f.parent) if (match(f, args.folder)) return true;
     return false;
