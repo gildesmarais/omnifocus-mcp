@@ -127,17 +127,26 @@ func TestClassify(t *testing.T) {
 func TestClassifyUnknownFilterIsNotFound(t *testing.T) {
 	cause := errors.New("exit status 1")
 	for stderr, want := range map[string]string{
-		"execution error: Error: project not found: Alhpa (-2700)\n": `project "Alhpa": not found`,
-		"execution error: Error: tag not found: my tag (-2700)":      `tag "my tag": not found`,
+		`osascript: exit status 1: execution error: Error: Error: Error: {"code":"not_found","message":"project not found: mcp-test-no-such-project","object":"project"} undefined:79:61 (3)` + "\n": "project not found: mcp-test-no-such-project",
+		`osascript: exit status 1: execution error: Error: Error: Error: {"code":"not_found","message":"tag not found: mcp-test-no-such-tag","object":"tag"} undefined:79:61 (3)`:                    "tag not found: mcp-test-no-such-tag",
+		`execution error: Error: {"code":"not_found","message":"tag not found: my tag","object":"tag"} (-2700)`:                                                                                      "tag not found: my tag",
+		`execution error: Error: {"note":"{unrelated}"} {"code":"not_found","message":"project not found: a } b","object":"project"} (-2700)`:                                                        "project not found: a } b",
 	} {
 		got := classify(stderr, cause)
-		if !errors.Is(got, ErrNotFound) || got.Error() != want {
-			t.Errorf("%q: got %v, want ErrNotFound %q", stderr, got, want)
+		if f := FaultOf(got); f.Code != CodeNotFound || f.Message != want {
+			t.Errorf("%q: got %+v, want not_found %q", stderr, f, want)
+		}
+	}
+	// Anything without a coded fault stays internal, with the cause and the text.
+	for _, stderr := range []string{"execution error: Error: boom (-2700)", `execution error: Error: {"foo":1} (-2700)`, `{"code":"not_found"}`, "{ unbalanced"} {
+		got := classify(stderr, cause)
+		if f := FaultOf(got); f.Code != CodeInternal || !errors.Is(got, cause) || !strings.Contains(f.Message, strings.TrimSpace(stderr)) {
+			t.Errorf("%q: got %+v, want internal", stderr, f)
 		}
 	}
 }
 
-// A script's thrown not-found reaches callers as ErrNotFound through the bridge.
+// A script's thrown not-found reaches callers as a not_found Fault with a hint through the bridge.
 type failing struct{ stderr string }
 
 func (f failing) Run(context.Context, string) (string, error) {
@@ -145,9 +154,10 @@ func (f failing) Run(context.Context, string) (string, error) {
 }
 
 func TestListTasksUnknownProjectIsNotFound(t *testing.T) {
-	b := &Bridge{Runner: failing{"execution error: Error: project not found: X (-2700)"}}
-	if _, err := b.ListTasks(context.Background(), TaskFilter{Project: "X"}); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("got %v, want ErrNotFound", err)
+	b := &Bridge{Runner: failing{`execution error: Error: {"code":"not_found","message":"project not found: X","object":"project"} (-2700)`}}
+	_, _, err := b.ListTasks(context.Background(), TaskFilter{Project: "X"})
+	if f := FaultOf(err); f.Code != CodeNotFound || !strings.Contains(f.Hint, "list_projects") {
+		t.Fatalf("got %+v, want not_found with a list_projects hint", f)
 	}
 }
 
@@ -181,12 +191,12 @@ func TestWriteTimeoutLongerAndWarnsOfPartialApply(t *testing.T) {
 	}
 	b = &Bridge{Runner: slow{}, WriteTimeout: 10 * time.Millisecond}
 	_, err := b.AddTasks(context.Background(), []TaskAdd{{Name: "x"}})
-	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "partially applied") || !strings.Contains(err.Error(), "re-list") {
-		t.Fatalf("got %v", err)
+	if f := FaultOf(err); !errors.Is(err, context.DeadlineExceeded) || f.Code != CodePartial || !strings.Contains(f.Message, "timed out") || !strings.Contains(f.Message, "partially applied") || !strings.Contains(f.Hint, "List the affected") {
+		t.Fatalf("got %+v", f)
 	}
-	_, err = (&Bridge{Runner: slow{}, Timeout: 10 * time.Millisecond}).ListTasks(context.Background(), TaskFilter{})
-	if !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "partially") {
-		t.Fatalf("reads must not claim partial apply: %v", err)
+	_, _, err = (&Bridge{Runner: slow{}, Timeout: 10 * time.Millisecond}).ListTasks(context.Background(), TaskFilter{})
+	if f := FaultOf(err); !errors.Is(err, context.DeadlineExceeded) || f.Code != CodeTimeout || strings.Contains(f.Message, "partially") {
+		t.Fatalf("reads must not claim partial apply: %+v", f)
 	}
 }
 
@@ -297,10 +307,14 @@ func TestConfigFromEnv(t *testing.T) {
 }
 
 func TestReadTimeoutErrorNamesTimeoutAndRemedy(t *testing.T) {
-	_, err := (&Bridge{Runner: slow{}, Timeout: 10 * time.Millisecond}).ListTasks(context.Background(), TaskFilter{})
-	for _, want := range []string{"timed out after 10ms", "OmniFocus busy", "narrow the filters", "limit", "retry later"} {
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Fatalf("missing %q in %v", want, err)
+	_, _, err := (&Bridge{Runner: slow{}, Timeout: 10 * time.Millisecond}).ListTasks(context.Background(), TaskFilter{})
+	f := FaultOf(err)
+	if f.Code != CodeTimeout || !strings.Contains(f.Message, "timed out after 10ms") {
+		t.Fatalf("got %+v", f)
+	}
+	for _, want := range []string{"Narrow the filters", "limit", "retry later"} {
+		if !strings.Contains(f.Hint, want) {
+			t.Fatalf("missing %q in hint %q", want, f.Hint)
 		}
 	}
 	if !errors.Is(err, context.DeadlineExceeded) {
@@ -311,9 +325,9 @@ func TestReadTimeoutErrorNamesTimeoutAndRemedy(t *testing.T) {
 func TestCancelledReadIsNotReportedAsTimeout(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := (&Bridge{Runner: slow{}}).ListTasks(ctx, TaskFilter{})
-	if err == nil || strings.Contains(err.Error(), "timed out") {
-		t.Fatalf("got %v", err)
+	_, _, err := (&Bridge{Runner: slow{}}).ListTasks(ctx, TaskFilter{})
+	if f := FaultOf(err); err == nil || f.Code != CodeCancelled || strings.Contains(f.Message, "timed out") {
+		t.Fatalf("got %+v", f)
 	}
 }
 
@@ -419,9 +433,9 @@ func TestSlotReleasedAfterTimeoutAndRunnerError(t *testing.T) {
 func TestParentCancelIsNotReportedAsOwnTimeout(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
-	_, err := (&Bridge{Runner: slow{}, Timeout: time.Hour}).ListTasks(ctx, TaskFilter{})
-	if !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "timed out after") || strings.Contains(err.Error(), "narrow the filters") {
-		t.Fatalf("got %v", err)
+	_, _, err := (&Bridge{Runner: slow{}, Timeout: time.Hour}).ListTasks(ctx, TaskFilter{})
+	if f := FaultOf(err); !errors.Is(err, context.DeadlineExceeded) || f.Code != CodeCancelled || strings.Contains(f.Message, "timed out after") || strings.Contains(f.Hint, "Narrow") {
+		t.Fatalf("got %+v", f)
 	}
 }
 
@@ -434,8 +448,125 @@ func (bare) Run(ctx context.Context, _ string) (string, error) {
 }
 
 func TestContextErrorWrappedWhenRunnerDoesNotWrapIt(t *testing.T) {
-	_, err := (&Bridge{Runner: bare{}, Timeout: 10 * time.Millisecond}).ListTasks(context.Background(), TaskFilter{})
+	_, _, err := (&Bridge{Runner: bare{}, Timeout: 10 * time.Millisecond}).ListTasks(context.Background(), TaskFilter{})
 	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "timed out after 10ms") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// A write whose caller cancels mid-run may have half-applied: partial, and the message says cancelled.
+func TestCancelledWriteIsPartial(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { time.Sleep(10 * time.Millisecond); cancel() }()
+	_, err := (&Bridge{Runner: slow{}}).AddTasks(ctx, []TaskAdd{{Name: "x"}})
+	if f := FaultOf(err); f.Code != CodePartial || !strings.Contains(f.Message, "cancelled") || strings.Contains(f.Message, "timed out") {
+		t.Fatalf("got %+v", f)
+	}
+}
+
+// A call that never got the slot ran nothing, so even a write is timeout or cancelled, never partial.
+func TestWaitingForTheSlotIsNeverPartial(t *testing.T) {
+	b := &Bridge{Runner: slow{}}
+	b.acquire(context.Background()) // occupy the slot
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	_, err := b.AddTasks(ctx, []TaskAdd{{Name: "x"}})
+	if f := FaultOf(err); f.Code != CodeTimeout || !strings.Contains(f.Message, "waiting") {
+		t.Fatalf("got %+v", f)
+	}
+}
+
+// fail() starts a fault with its code, the one place scriptFault decodes from.
+func TestFailThrowsCodeFirst(t *testing.T) {
+	r := runJS(t, scriptTasks, sample, map[string]any{"project": "Nope"})
+	if r.err == nil || !strings.HasPrefix(r.err.Error(), faultStart) {
+		t.Fatalf("a script fault must start with %s: %v", faultStart, r.err)
+	}
+}
+
+// A project named like an osascript code stays not_found: the fault wins over the text around it.
+func TestClassifyFaultBeatsStderrCodes(t *testing.T) {
+	cause := errors.New("exit status 1")
+	for _, name := range []string{"-600", "-1743", "Not authorized", "isn't running"} {
+		stderr := osascriptStderr(`{"code":"not_found","message":"project not found: ` + name + `","object":"project"}`)
+		if f := FaultOf(classify(stderr, cause)); f.Code != CodeNotFound {
+			t.Errorf("%s: got %+v", name, f)
+		}
+	}
+	// Without a fault the texts still map to unavailable.
+	if f := FaultOf(classify("execution error: OmniFocus got an error: Application isn't running. (-600)", cause)); f.Code != CodeUnavailable {
+		t.Errorf("not running: %+v", f)
+	}
+	if f := FaultOf(classify("execution error: Not authorized to send Apple events to OmniFocus. (-1743)", cause)); f.Code != CodeUnavailable {
+		t.Errorf("not authorized: %+v", f)
+	}
+}
+
+// Brace-heavy stderr costs a bounded amount, in the decoder and in the runner's cap.
+func TestScriptFaultIsBoundedOnHostileStderr(t *testing.T) {
+	for name, stderr := range map[string]string{
+		"braces":     strings.Repeat("{", 200_000),
+		"nested":     strings.Repeat(`{"code":`, 25_000),
+		"lookalikes": strings.Repeat(`{"code":"x","message":"`, 8_000),
+		"fault last": strings.Repeat(`{"code":{`, 20_000) + `{"code":"not_found","message":"m"}`,
+	} {
+		start := time.Now()
+		got := classify(stderr, errors.New("exit status 1"))
+		if d := time.Since(start); d > 500*time.Millisecond {
+			t.Errorf("%s: took %v", name, d)
+		}
+		if f := FaultOf(got); f.Code != CodeInternal && name != "lookalikes" {
+			t.Errorf("%s: %+v", name, f.Code)
+		}
+	}
+}
+
+func TestHeadWriterKeepsTheHead(t *testing.T) {
+	w := &headWriter{limit: 10}
+	n, err := w.Write([]byte(strings.Repeat("a", 6)))
+	n2, _ := w.Write([]byte(strings.Repeat("b", 6)))
+	n3, _ := w.Write([]byte("c"))
+	if err != nil || n != 6 || n2 != 6 || n3 != 1 || w.String() != "aaaaaabbbb [stderr truncated]" {
+		t.Fatalf("%q", w.String())
+	}
+	if w := (&headWriter{limit: 10}); func() string { w.Write([]byte("abc")); return w.String() }() != "abc" {
+		t.Fatal("short output must be kept whole")
+	}
+}
+
+// partial needs the script to have started: a write the runner never started is timeout or cancelled.
+type neverStarted struct{}
+
+func (neverStarted) Run(ctx context.Context, _ string) (string, error) {
+	<-ctx.Done()
+	return "", &notStarted{ctx.Err()}
+}
+
+func TestWriteThatNeverStartedIsNotPartial(t *testing.T) {
+	_, err := (&Bridge{Runner: neverStarted{}, WriteTimeout: 10 * time.Millisecond}).AddTasks(context.Background(), []TaskAdd{{Name: "x"}})
+	if f := FaultOf(err); f.Code != CodeTimeout || strings.Contains(f.Message, "partially") || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("timeout before start: %+v", f)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = (&Bridge{Runner: neverStarted{}}).AddTasks(ctx, []TaskAdd{{Name: "x"}})
+	if f := FaultOf(err); f.Code != CodeCancelled || strings.Contains(f.Message, "partially") {
+		t.Fatalf("cancel before start: %+v", f)
+	}
+	// Started (an ordinary runner error from a running script) stays partial.
+	_, err = (&Bridge{Runner: slow{}, WriteTimeout: 10 * time.Millisecond}).AddTasks(context.Background(), []TaskAdd{{Name: "x"}})
+	if f := FaultOf(err); f.Code != CodePartial {
+		t.Fatalf("timeout after start: %+v", f)
+	}
+}
+
+// The real runner reports a cancelled start as notStarted.
+func TestOsascriptRunnerCancelledBeforeStartIsNotStarted(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := OsascriptRunner{}.Run(ctx, "x")
+	var ns *notStarted
+	if !errors.As(err, &ns) {
 		t.Fatalf("got %v", err)
 	}
 }

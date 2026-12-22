@@ -119,7 +119,7 @@ func TestLiveTaskWrites(t *testing.T) {
 		"project name": {Project: "MCP Sandbox", Completed: &no},
 		"tag":          {Tag: tag.ID, Completed: &no},
 	} {
-		got, err := b.ListTasks(ctx, f)
+		got, _, err := b.ListTasks(ctx, f)
 		if err != nil {
 			t.Fatal(err)
 		}

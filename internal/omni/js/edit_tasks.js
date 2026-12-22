@@ -10,7 +10,7 @@
         else if (p.move.project) pos = need(Project.byIdentifier(p.move.project), "project").ending;
         else {
           const par = findTask(p.move.parent, "parent task");
-          if (inside(t, par)) throw new Error("cannot move task into itself or its subtask");
+          if (inside(t, par)) fail("invalid_argument", "cannot move task into itself or its subtask", "task", "Pick a parent outside the task.");
           pos = par.ending;
         }
       }
@@ -23,7 +23,7 @@
       if (p.uncomplete) t.markIncomplete();
       return { id: p.id, ok: true, task: shapeTask(t) };
     } catch (e) {
-      return { id: p.id, ok: false, error: String(e.message || e) };
+      return { id: p.id, ok: false, error: faultOf(e) };
     }
   });
 })

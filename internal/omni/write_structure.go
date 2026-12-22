@@ -104,13 +104,13 @@ type StructResult struct {
 	ID     string `json:"id,omitempty"`
 	Kind   string `json:"kind,omitempty"`
 	OK     bool   `json:"ok"`
-	Error  string `json:"error,omitempty"`
+	Error  *Fault `json:"error,omitempty"`
 	Name   string `json:"name,omitempty"`
 	Status string `json:"status,omitempty"`
 	Parent *Ref   `json:"parent,omitempty"`
 }
 
-func failStruct(id, msg string) StructResult { return StructResult{ID: id, Error: msg} }
+func failStruct(id string, f *Fault) StructResult { return StructResult{ID: id, Error: f} }
 
 func checkKind(kind Kind, allowed ...Kind) error {
 	if !slices.Contains(allowed, kind) {
@@ -277,7 +277,7 @@ func validRef(r StructRef) (StructRef, error) {
 // AddStructure creates projects, tags and folders in one script call; results keep input order.
 func (b *Bridge) AddStructure(ctx context.Context, adds []StructAdd) ([]StructResult, error) {
 	if len(adds) == 0 {
-		return nil, errors.New("items: at least one item is required")
+		return nil, InvalidArgument(errors.New("items: at least one item is required"))
 	}
 	need := false
 	for _, a := range adds {
@@ -293,7 +293,7 @@ func (b *Bridge) AddStructure(ctx context.Context, adds []StructAdd) ([]StructRe
 // EditStructure patches projects, tags and folders, with the same result contract as AddStructure.
 func (b *Bridge) EditStructure(ctx context.Context, patches []StructEdit) ([]StructResult, error) {
 	if len(patches) == 0 {
-		return nil, errors.New("items: at least one item is required")
+		return nil, InvalidArgument(errors.New("items: at least one item is required"))
 	}
 	need := false
 	ids := make([]string, len(patches))
@@ -322,7 +322,7 @@ func (b *Bridge) DeleteObjects(ctx context.Context, refs []StructRef) ([]StructR
 
 func (b *Bridge) refBatch(ctx context.Context, s script, refs []StructRef) ([]StructResult, error) {
 	if len(refs) == 0 {
-		return nil, errors.New("items: at least one item is required")
+		return nil, InvalidArgument(errors.New("items: at least one item is required"))
 	}
 	ids := make([]string, len(refs))
 	for i, r := range refs {

@@ -9,12 +9,28 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// Truncation is set when a list's limit cut the result; a complete list leaves it out.
+type truncation struct {
+	Truncated bool   `json:"truncated,omitempty" jsonschema:"true when the limit cut the result off"`
+	Hint      string `json:"hint,omitempty" jsonschema:"what to do about a truncated result"`
+}
+
+// truncatedBy reports a cut list; the hint comes from omni, the owner of the limit.
+func truncatedBy(cut bool) truncation {
+	if !cut {
+		return truncation{}
+	}
+	return truncation{Truncated: true, Hint: omni.TruncatedHint}
+}
+
 type listTasksOut struct {
 	Tasks []omni.Task `json:"tasks"`
+	truncation
 }
 
 type listProjectsOut struct {
 	Projects []omni.Project `json:"projects"`
+	truncation
 }
 
 type listPerspectivesOut struct {
@@ -69,21 +85,21 @@ func addReadTools(s *mcp.Server, b *omni.Bridge) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_tasks",
-		Description: "List tasks; filters AND-combine and nothing is hidden by default (completed and dropped tasks included). Bounds are inclusive; a date-only value spans its local day; a task without that date never matches; completed_* bounds match completed tasks only. project and tag take an id or exact name; an unknown one is an error (\"project not found: ...\"), not an empty list. Contradictory filters are rejected. limit defaults to 50; null returns all.",
+		Description: "List tasks; filters AND-combine and nothing is hidden by default (completed and dropped tasks included). Bounds are inclusive; a date-only value spans its local day; a task without that date never matches; completed_* bounds match completed tasks only. project and tag take an id or exact name; an unknown one is an error (\"project not found: ...\"), not an empty list. Contradictory filters are rejected. limit defaults to 50; null returns all; a result the limit cut off has truncated: true.",
 		Annotations: readOnly,
 		InputSchema: withLimitDefault[omni.TaskFilter](),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in omni.TaskFilter) (*mcp.CallToolResult, listTasksOut, error) {
-		ts, err := b.ListTasks(ctx, in)
-		return nil, listTasksOut{Tasks: nonNil(ts)}, err
+		ts, cut, err := b.ListTasks(ctx, in)
+		return nil, listTasksOut{Tasks: nonNil(ts), truncation: truncatedBy(cut)}, err
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_projects",
-		Description: "List projects, filtered by status (Active, OnHold, Done, Dropped), folder (id or exact name, subfolders included), search or review_due_before (next review on or before a date; with status Active this is the review queue). limit defaults to 50; null returns all.",
+		Description: "List projects, filtered by status (Active, OnHold, Done, Dropped), folder (id or exact name, subfolders included), search or review_due_before (next review on or before a date; with status Active this is the review queue). limit defaults to 50; null returns all; a result the limit cut off has truncated: true.",
 		Annotations: readOnly,
 		InputSchema: withLimitDefault[omni.ProjectFilter](),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in omni.ProjectFilter) (*mcp.CallToolResult, listProjectsOut, error) {
-		ps, err := b.ListProjects(ctx, in)
-		return nil, listProjectsOut{Projects: nonNil(ps)}, err
+		ps, cut, err := b.ListProjects(ctx, in)
+		return nil, listProjectsOut{Projects: nonNil(ps), truncation: truncatedBy(cut)}, err
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_tags",

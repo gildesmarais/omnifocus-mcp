@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"os"
 	"sort"
@@ -147,7 +148,8 @@ func TestListTasksLimitDefaultAndNull(t *testing.T) {
 	if res.IsError || len(out["tasks"].([]any)) != 1 {
 		t.Fatalf("%+v", res)
 	}
-	if !strings.Contains(lastSrc, `\"limit\":50`) || !strings.Contains(lastSrc, `\"flagged\":true`) {
+	// The script is asked for one row more than the limit, to tell a cut result from a complete one.
+	if !strings.Contains(lastSrc, `\"limit\":51`) || !strings.Contains(lastSrc, `\"flagged\":true`) {
 		t.Fatalf("default limit/flagged not sent: %s", lastSrc)
 	}
 	_, _, lastSrc = call(t, `[]`, "list_tasks", map[string]any{"limit": nil})
@@ -269,7 +271,7 @@ func TestAddStructureProjectOverMCP(t *testing.T) {
 
 // drop and delete keep per-item outcomes: a guard refusal on one item must not hide the other.
 func TestDropDeleteMixedResultsOverMCP(t *testing.T) {
-	res := `[{"id":"a","kind":"tag","ok":true,"name":"T","status":"Dropped"},{"id":"b","kind":"project","ok":false,"error":"project has 2 remaining task(s)"}]`
+	res := `[{"id":"a","kind":"tag","ok":true,"name":"T","status":"Dropped"},{"id":"b","kind":"project","ok":false,"error":{"code":"refused","message":"project has 2 remaining task(s)","hint":"Drop it instead."}}]`
 	items := []any{map[string]any{"kind": "tag", "id": "a"}, map[string]any{"kind": "project", "id": "b"}}
 	for _, tool := range []string{"drop", "delete"} {
 		out, r, _ := call(t, res, tool, map[string]any{"items": items})
@@ -279,7 +281,7 @@ func TestDropDeleteMixedResultsOverMCP(t *testing.T) {
 		rs := out["results"].([]any)
 		first, second := rs[0].(map[string]any), rs[1].(map[string]any)
 		if len(rs) != 2 || first["id"] != "a" || first["ok"] != true || second["id"] != "b" || second["ok"] != false ||
-			second["kind"] != "project" || !strings.Contains(second["error"].(string), "remaining") {
+			second["kind"] != "project" || second["error"].(map[string]any)["code"] != "refused" || second["error"].(map[string]any)["hint"] != "Drop it instead." {
 			t.Errorf("%s: %v", tool, rs)
 		}
 	}
@@ -430,5 +432,114 @@ func TestNullOnNonClearableFieldRejected(t *testing.T) {
 func TestInitializeInstructions(t *testing.T) {
 	if got := connect(t, fakeRunner{`[]`}).InitializeResult().Instructions; got != instructions {
 		t.Fatalf("instructions = %q", got)
+	}
+}
+
+// failureOf decodes a failed call's {code, message, hint} from its text content;
+// an error result has no structured content (clients validate that against the output schema).
+func failureOf(t *testing.T, r *mcp.CallToolResult) omni.Fault {
+	t.Helper()
+	if !r.IsError || len(r.Content) != 1 {
+		t.Fatalf("want one error content, got %+v", r)
+	}
+	if r.StructuredContent != nil {
+		t.Fatalf("an error result must not carry structuredContent: %v", r.StructuredContent)
+	}
+	var fromText struct {
+		Code, Message, Hint string
+	}
+	if err := json.Unmarshal([]byte(r.Content[0].(*mcp.TextContent).Text), &fromText); err != nil {
+		t.Fatalf("text content is not the fault JSON: %v", err)
+	}
+	return omni.Fault{Code: omni.Code(fromText.Code), Message: fromText.Message, Hint: fromText.Hint}
+}
+
+type errRunner struct{ err error }
+
+func (e errRunner) Run(context.Context, string) (string, error) { return "", e.err }
+
+// Every top-level failure is {code, message, hint}: a missing id, bad arguments,
+// a runner failure, a script's thrown fault, OmniFocus unavailable.
+func TestToolFailuresAreCodedOverMCP(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name   string
+		runner omni.Runner
+		tool   string
+		args   map[string]any
+		code   omni.Code
+		hint   string
+	}{
+		{"missing id", fakeRunner{`[]`}, "get_project", map[string]any{"id": "nope"}, omni.CodeNotFound, "list_projects"},
+		{"schema violation", fakeRunner{`[]`}, "list_tasks", map[string]any{"limit": "ten"}, omni.CodeInvalid, "Fix the argument"},
+		{"contradictory filters", fakeRunner{`[]`}, "list_tasks", map[string]any{"inbox": true, "project": "p"}, omni.CodeInvalid, "Fix the argument"},
+		{"runner failure", errRunner{errors.New("exit status 1")}, "list_tags", nil, omni.CodeInternal, "report the message"},
+		{"not running", errRunner{omni.ErrNotRunning}, "list_tags", nil, omni.CodeUnavailable, "Open OmniFocus, then retry"},
+		{"not authorized", errRunner{omni.ErrNotAuthorized}, "list_tags", nil, omni.CodeUnavailable, "System Settings"},
+		{"read deadline", errRunner{context.DeadlineExceeded}, "list_tags", nil, omni.CodeTimeout, "retry later"},
+		{"write deadline", errRunner{context.DeadlineExceeded}, "add_tasks", map[string]any{"tasks": []any{map[string]any{"name": "x"}}}, omni.CodeTimeout, "retry later"},
+	} {
+		cs := connect(t, c.runner)
+		r, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: c.tool, Arguments: c.args})
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		f := failureOf(t, r)
+		if f.Code != c.code || !strings.Contains(f.Hint, c.hint) || f.Message == "" {
+			t.Errorf("%s: got %+v, want %s with hint containing %q", c.name, f, c.code, c.hint)
+		}
+	}
+}
+
+// A coded fault from below reaches the caller with its code and hint.
+func TestScriptFaultOverMCP(t *testing.T) {
+	var f omni.Fault
+	if err := json.Unmarshal([]byte(`{"code":"not_found","message":"project not found: X","object":"project"}`), &f); err != nil {
+		t.Fatal(err)
+	}
+	res, err := connect(t, errRunner{&f}).CallTool(context.Background(), &mcp.CallToolParams{Name: "list_tasks", Arguments: map[string]any{"project": "X"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := failureOf(t, res); got.Code != omni.CodeNotFound || !strings.Contains(got.Hint, "list_projects") || !strings.Contains(got.Message, "project not found: X") {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+// A limit that cut the list says so; a complete list carries neither field.
+func TestListsReportTruncation(t *testing.T) {
+	three := `[{"id":"a","name":"n","status":"Available","tags":[]},{"id":"b","name":"n","status":"Available","tags":[]},{"id":"c","name":"n","status":"Available","tags":[]}]`
+	out, r, _ := call(t, three, "list_tasks", map[string]any{"limit": 2})
+	if r.IsError || len(out["tasks"].([]any)) != 2 || out["truncated"] != true || !strings.Contains(out["hint"].(string), "limit: null") {
+		t.Fatalf("list_tasks: %v", out)
+	}
+	out, _, _ = call(t, three, "list_tasks", map[string]any{"limit": 3})
+	if _, cut := out["truncated"]; cut || len(out["tasks"].([]any)) != 3 {
+		t.Fatalf("a full list is not truncated: %v", out)
+	}
+	out, _, _ = call(t, three, "list_tasks", map[string]any{"limit": nil})
+	if _, cut := out["truncated"]; cut {
+		t.Fatalf("limit null is never truncated: %v", out)
+	}
+	proj := `[{"id":"a","name":"n","status":"Active","tags":[]},{"id":"b","name":"n","status":"Active","tags":[]}]`
+	out, _, _ = call(t, proj, "list_projects", map[string]any{"limit": 1})
+	if len(out["projects"].([]any)) != 1 || out["truncated"] != true || out["hint"] == "" {
+		t.Fatalf("list_projects: %v", out)
+	}
+}
+
+// limit 0 asks for no rows: any row there is means truncated, none means a plain empty list.
+func TestListLimitZeroTruncation(t *testing.T) {
+	out, r, _ := call(t, `[{"id":"a","name":"n","status":"Available","tags":[]}]`, "list_tasks", map[string]any{"limit": 0})
+	if r.IsError || len(out["tasks"].([]any)) != 0 || out["truncated"] != true {
+		t.Fatalf("limit 0 with rows: %v", out)
+	}
+	out, _, _ = call(t, `[]`, "list_tasks", map[string]any{"limit": 0})
+	if _, cut := out["truncated"]; cut || len(out["tasks"].([]any)) != 0 {
+		t.Fatalf("limit 0 without rows: %v", out)
+	}
+	out, _, _ = call(t, `[{"id":"a","name":"n","status":"Active","tags":[]}]`, "list_projects", map[string]any{"limit": 0})
+	if len(out["projects"].([]any)) != 0 || out["truncated"] != true {
+		t.Fatalf("list_projects limit 0: %v", out)
 	}
 }

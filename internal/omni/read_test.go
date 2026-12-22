@@ -3,7 +3,6 @@ package omni
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +21,7 @@ func (c *captureRunner) Run(_ context.Context, src string) (string, error) {
 func TestListTasksDecodes(t *testing.T) {
 	r := &captureRunner{res: `[{"id":"a1","name":"X","status":"Available","available":true,"tags":[{"id":"t1","name":"home"}],"project":{"id":"p1","name":"P"},"due":"2026-11-18T08:00:00"}]`}
 	yes := true
-	got, err := (&Bridge{Runner: r}).ListTasks(context.Background(), TaskFilter{Available: &yes, Tag: "home", DueBefore: "2026-11-20"})
+	got, _, err := (&Bridge{Runner: r}).ListTasks(context.Background(), TaskFilter{Available: &yes, Tag: "home", DueBefore: "2026-11-20"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +32,7 @@ func TestListTasksDecodes(t *testing.T) {
 
 func TestTaskDecodesEstimateAndRepetition(t *testing.T) {
 	r := &captureRunner{res: `[{"id":"a","name":"A","status":"Available","tags":[],"estimatedMinutes":25,"repetition":{"rule":"FREQ=WEEKLY;INTERVAL=1;BYDAY=FR","scheduleType":"FromCompletion","anchor":"DeferDate","catchUp":true}},{"id":"b","name":"B","status":"Available","tags":[]}]`}
-	got, err := (&Bridge{Runner: r}).ListTasks(context.Background(), TaskFilter{})
+	got, _, err := (&Bridge{Runner: r}).ListTasks(context.Background(), TaskFilter{})
 	if err != nil || len(got) != 2 {
 		t.Fatalf("got %+v err %v", got, err)
 	}
@@ -47,7 +46,7 @@ func TestTaskDecodesEstimateAndRepetition(t *testing.T) {
 
 func TestTaskDecodesGroupFlagsAndDates(t *testing.T) {
 	r := &captureRunner{res: `[{"id":"a","name":"A","status":"Dropped","tags":[],"hasChildren":true,"sequential":true,"completedByChildren":true,"completedAt":"2026-11-18T10:00:00","dropDate":"2026-11-18T11:00:00","added":"2026-11-01T08:00:00","modified":"2026-11-17T09:00:00"},{"id":"b","name":"B","status":"Available","tags":[]}]`}
-	got, err := (&Bridge{Runner: r}).ListTasks(context.Background(), TaskFilter{})
+	got, _, err := (&Bridge{Runner: r}).ListTasks(context.Background(), TaskFilter{})
 	if err != nil || len(got) != 2 {
 		t.Fatalf("got %+v err %v", got, err)
 	}
@@ -123,7 +122,7 @@ func TestListTasksRejectsBadInput(t *testing.T) {
 		{DueAfter: "x"}, {DeferAfter: "x"}, {PlannedBefore: "x"}, {PlannedAfter: "x"},
 		{CompletedBefore: "x"}, {CompletedAfter: "x"}, {ModifiedAfter: "x"}, {AddedAfter: "x"}, {ModifiedBefore: "x"}, {AddedBefore: "x"},
 	} {
-		if _, err := b.ListTasks(context.Background(), f); err == nil {
+		if _, _, err := b.ListTasks(context.Background(), f); err == nil {
 			t.Errorf("%+v: want error", f)
 		}
 	}
@@ -247,7 +246,7 @@ func TestListTasksSendsResolvedBounds(t *testing.T) {
 			r := &captureRunner{res: `[]`}
 			var f TaskFilter
 			w.set(&f, in)
-			if _, err := (&Bridge{Runner: r}).ListTasks(context.Background(), f); err != nil {
+			if _, _, err := (&Bridge{Runner: r}).ListTasks(context.Background(), f); err != nil {
 				t.Fatalf("%s=%s: %v", w.key, in, err)
 			}
 			if !strings.Contains(r.src, `\"`+w.key+`\":\"`+want+`\"`) {
@@ -272,12 +271,12 @@ func TestListTasksSendsFlagFilters(t *testing.T) {
 		"completed false": {TaskFilter{Completed: &no, DueAfter: "2026-11-18"}, `\"completed\":false`},
 	} {
 		r := &captureRunner{res: `[]`}
-		if _, err := (&Bridge{Runner: r}).ListTasks(context.Background(), tc.f); err != nil || !strings.Contains(r.src, tc.want) {
+		if _, _, err := (&Bridge{Runner: r}).ListTasks(context.Background(), tc.f); err != nil || !strings.Contains(r.src, tc.want) {
 			t.Errorf("%s: want %s, err %v, src %s", name, tc.want, err, r.src)
 		}
 	}
 	r := &captureRunner{res: `[]`}
-	if _, err := (&Bridge{Runner: r}).ListTasks(context.Background(), TaskFilter{}); err != nil {
+	if _, _, err := (&Bridge{Runner: r}).ListTasks(context.Background(), TaskFilter{}); err != nil {
 		t.Fatal(err)
 	}
 	args := r.src[strings.LastIndex(r.src, "JSON.parse("):] // the script body also names every filter
@@ -316,7 +315,7 @@ func TestListTasksRejectsContradictions(t *testing.T) {
 		"inbox with project":                {TaskFilter{Inbox: &yes, Project: "p"}, "inbox"},
 	} {
 		r := &captureRunner{res: `[]`}
-		_, err := (&Bridge{Runner: r}).ListTasks(context.Background(), tc.f)
+		_, _, err := (&Bridge{Runner: r}).ListTasks(context.Background(), tc.f)
 		if err == nil || !strings.Contains(err.Error(), tc.want) || r.src != "" {
 			t.Errorf("%s: want error naming %q before any script, got %v src=%q", name, tc.want, err, r.src)
 		}
@@ -332,7 +331,7 @@ func TestListTasksRejectsContradictions(t *testing.T) {
 		"inbox false with project":      {Inbox: &no, Project: "p"},
 		"modified and added both bound": {ModifiedAfter: "2026-11-01", AddedAfter: "2026-10-01"},
 	} {
-		if _, err := (&Bridge{Runner: &captureRunner{res: `[]`}}).ListTasks(context.Background(), f); err != nil {
+		if _, _, err := (&Bridge{Runner: &captureRunner{res: `[]`}}).ListTasks(context.Background(), f); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -341,16 +340,16 @@ func TestListTasksRejectsContradictions(t *testing.T) {
 func TestListProjectsStatusValidation(t *testing.T) {
 	r := &captureRunner{res: `[{"id":"p1","name":"P","status":"Active","tags":[],"folder":{"id":"f1","name":"F"}}]`}
 	b := &Bridge{Runner: r}
-	got, err := b.ListProjects(context.Background(), ProjectFilter{Status: "Active", Folder: "F"})
+	got, _, err := b.ListProjects(context.Background(), ProjectFilter{Status: "Active", Folder: "F"})
 	if err != nil || len(got) != 1 || got[0].Folder.ID != "f1" {
 		t.Fatalf("got %+v err %v", got, err)
 	}
 	// the error lists the filter's own set: every writable project status, then Dropped
-	_, err = b.ListProjects(context.Background(), ProjectFilter{Status: "Bogus"})
+	_, _, err = b.ListProjects(context.Background(), ProjectFilter{Status: "Bogus"})
 	if err == nil || err.Error() != `status: "Bogus" must be one of [Active OnHold Done Dropped]` {
 		t.Fatalf("status error: %v", err)
 	}
-	if _, err := b.ListProjects(context.Background(), ProjectFilter{Status: statusDropped}); err != nil {
+	if _, _, err := b.ListProjects(context.Background(), ProjectFilter{Status: statusDropped}); err != nil {
 		t.Errorf("Dropped is a valid filter: %v", err)
 	}
 }
@@ -383,8 +382,8 @@ func TestGetters(t *testing.T) {
 		t.Fatalf("folder %+v %v", f, err)
 	}
 	empty := &Bridge{Runner: &captureRunner{res: `[]`}}
-	if _, err := empty.GetTask(ctx, "zz"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("want ErrNotFound, got %v", err)
+	if _, err := empty.GetTask(ctx, "zz"); FaultOf(err).Code != CodeNotFound {
+		t.Fatalf("want a not_found fault, got %v", err)
 	}
 	if _, err := empty.GetFolder(ctx, ""); err == nil {
 		t.Fatal("want id required error")
@@ -393,7 +392,7 @@ func TestGetters(t *testing.T) {
 
 func TestProjectDecodesReview(t *testing.T) {
 	r := &captureRunner{res: `[{"id":"p1","name":"P","status":"Active","tags":[],"reviewInterval":{"steps":2,"unit":"weeks"},"nextReviewDate":"2026-12-02T00:00:00","lastReviewDate":"2026-11-18T09:30:00"},{"id":"p2","name":"Q","status":"Active","tags":[]}]`}
-	got, err := (&Bridge{Runner: r}).ListProjects(context.Background(), ProjectFilter{ReviewDueBefore: "2026-12-02"})
+	got, _, err := (&Bridge{Runner: r}).ListProjects(context.Background(), ProjectFilter{ReviewDueBefore: "2026-12-02"})
 	if err != nil || len(got) != 2 {
 		t.Fatalf("got %+v err %v", got, err)
 	}
@@ -410,14 +409,14 @@ func TestProjectDecodesReview(t *testing.T) {
 
 func TestListProjectsRejectsBadReviewDate(t *testing.T) {
 	r := &captureRunner{res: `[]`}
-	if _, err := (&Bridge{Runner: r}).ListProjects(context.Background(), ProjectFilter{ReviewDueBefore: "soon"}); err == nil || r.src != "" {
+	if _, _, err := (&Bridge{Runner: r}).ListProjects(context.Background(), ProjectFilter{ReviewDueBefore: "soon"}); err == nil || r.src != "" {
 		t.Fatalf("want validation error before any script, got %v src=%q", err, r.src)
 	}
 }
 
 func TestProjectDecodesTypeEstimateRepetition(t *testing.T) {
 	r := &captureRunner{res: `[{"id":"p1","name":"P","status":"Active","type":"SingleActions","completedByChildren":true,"estimatedMinutes":90,"repetition":` + repJSON + `,"tags":[]},{"id":"p2","name":"Q","status":"Active","type":"Parallel","completedByChildren":false,"tags":[]}]`}
-	got, err := (&Bridge{Runner: r}).ListProjects(context.Background(), ProjectFilter{})
+	got, _, err := (&Bridge{Runner: r}).ListProjects(context.Background(), ProjectFilter{})
 	if err != nil || len(got) != 2 {
 		t.Fatalf("got %+v err %v", got, err)
 	}
@@ -447,5 +446,36 @@ func TestProjectTypeCheck(t *testing.T) {
 	}
 	if got := strings.Join(ProjectType("").names(), ","); got != "Parallel,Sequential,SingleActions" {
 		t.Errorf("project types: %s", got)
+	}
+}
+
+func TestListProjectsReportsTruncation(t *testing.T) {
+	r := &captureRunner{res: `[{"id":"a","name":"A"},{"id":"b","name":"B"},{"id":"c","name":"C"}]`}
+	two, three := 2, 3
+	got, cut, err := (&Bridge{Runner: r}).ListProjects(context.Background(), ProjectFilter{Limit: &two})
+	if err != nil || len(got) != 2 || !cut || !strings.Contains(r.src, `\"limit\":3`) {
+		t.Fatalf("%d projects, truncated %v, err %v, src %s", len(got), cut, err, r.src)
+	}
+	got, cut, err = (&Bridge{Runner: r}).ListProjects(context.Background(), ProjectFilter{Limit: &three})
+	if err != nil || len(got) != 3 || cut {
+		t.Fatalf("%d projects, truncated %v, err %v", len(got), cut, err)
+	}
+}
+
+// Validation failures are invalid_argument and never reach a script.
+func TestListValidationFailuresAreInvalidArgument(t *testing.T) {
+	r := &captureRunner{res: `[]`}
+	b := &Bridge{Runner: r}
+	neg := -1
+	_, _, e1 := b.ListTasks(context.Background(), TaskFilter{Limit: &neg})
+	_, _, e2 := b.ListProjects(context.Background(), ProjectFilter{Status: "Bogus"})
+	_, e3 := b.GetTask(context.Background(), "")
+	for _, err := range []error{e1, e2, e3} {
+		if f := FaultOf(err); f.Code != CodeInvalid {
+			t.Errorf("got %+v", f)
+		}
+	}
+	if r.src != "" {
+		t.Errorf("a script ran: %s", r.src)
 	}
 }

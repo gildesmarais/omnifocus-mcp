@@ -4,7 +4,6 @@ package omni
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -35,14 +34,14 @@ func TestLiveReads(t *testing.T) {
 	}
 	var all []Task
 	timed("list_tasks inbox", func() int {
-		ts, err := b.ListTasks(ctx, TaskFilter{Inbox: &yes})
+		ts, _, err := b.ListTasks(ctx, TaskFilter{Inbox: &yes})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return len(ts)
 	})
 	timed("list_tasks available", func() int {
-		ts, err := b.ListTasks(ctx, TaskFilter{Available: &yes})
+		ts, _, err := b.ListTasks(ctx, TaskFilter{Available: &yes})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -55,14 +54,14 @@ func TestLiveReads(t *testing.T) {
 	})
 	timed("list_tasks all", func() int {
 		var err error
-		if all, err = b.ListTasks(ctx, TaskFilter{}); err != nil {
+		if all, _, err = b.ListTasks(ctx, TaskFilter{}); err != nil {
 			t.Fatal(err)
 		}
 		return len(all)
 	})
 	timed("list_tasks default 50", func() int {
 		f := 50
-		ts, err := b.ListTasks(ctx, TaskFilter{Limit: &f})
+		ts, _, err := b.ListTasks(ctx, TaskFilter{Limit: &f})
 		if err != nil || len(ts) > 50 {
 			t.Fatalf("%d %v", len(ts), err)
 		}
@@ -89,7 +88,7 @@ func TestLiveReads(t *testing.T) {
 	var ps []Project
 	timed("list_projects", func() int {
 		var err error
-		if ps, err = b.ListProjects(ctx, ProjectFilter{}); err != nil {
+		if ps, _, err = b.ListProjects(ctx, ProjectFilter{}); err != nil {
 			t.Fatal(err)
 		}
 		return len(ps)
@@ -100,7 +99,7 @@ func TestLiveReads(t *testing.T) {
 		}
 	}
 	timed("list_projects Active", func() int {
-		a, err := b.ListProjects(ctx, ProjectFilter{Status: "Active"})
+		a, _, err := b.ListProjects(ctx, ProjectFilter{Status: "Active"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -132,8 +131,8 @@ func TestLiveReads(t *testing.T) {
 			t.Fatalf("get_folder %v", err)
 		}
 	}
-	if _, err := b.GetTask(ctx, "does-not-exist"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("want ErrNotFound, got %v", err)
+	if _, err := b.GetTask(ctx, "does-not-exist"); FaultOf(err).Code != CodeNotFound {
+		t.Fatalf("want a not_found fault, got %v", err)
 	}
 }
 
@@ -143,7 +142,7 @@ func TestLiveReads(t *testing.T) {
 func TestLiveTaskFilters(t *testing.T) {
 	ctx := context.Background()
 	b := New()
-	all, err := b.ListTasks(ctx, TaskFilter{})
+	all, _, err := b.ListTasks(ctx, TaskFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +156,7 @@ func TestLiveTaskFilters(t *testing.T) {
 	// check lists with f and requires exactly the tasks of all satisfying keep, in order.
 	check := func(name string, f TaskFilter, keep func(Task) bool) []Task {
 		t.Helper()
-		got, err := b.ListTasks(ctx, f)
+		got, _, err := b.ListTasks(ctx, f)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -266,7 +265,7 @@ func TestLiveTaskFilters(t *testing.T) {
 	}
 
 	// review_due_before follows the same rule on projects: a date-only value covers its whole day.
-	ps, err := b.ListProjects(ctx, ProjectFilter{})
+	ps, _, err := b.ListProjects(ctx, ProjectFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +276,7 @@ func TestLiveTaskFilters(t *testing.T) {
 		day := p.NextReview[:10]
 		prev, _ := time.Parse("2006-01-02", day)
 		for _, d := range []string{day, prev.AddDate(0, 0, -1).Format("2006-01-02")} {
-			got, err := b.ListProjects(ctx, ProjectFilter{ReviewDueBefore: d})
+			got, _, err := b.ListProjects(ctx, ProjectFilter{ReviewDueBefore: d})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -310,8 +309,8 @@ func TestLiveUnknownFilterIsNotFound(t *testing.T) {
 	ctx := context.Background()
 	b := New()
 	for _, f := range []TaskFilter{{Project: "mcp-test-no-such-project"}, {Tag: "mcp-test-no-such-tag"}} {
-		if _, err := b.ListTasks(ctx, f); !errors.Is(err, ErrNotFound) {
-			t.Errorf("%+v: got %v, want ErrNotFound", f, err)
+		if _, _, err := b.ListTasks(ctx, f); FaultOf(err).Code != CodeNotFound {
+			t.Errorf("%+v: got %v, want a not_found fault", f, err)
 		}
 	}
 }

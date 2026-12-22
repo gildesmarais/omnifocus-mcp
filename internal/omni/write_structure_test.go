@@ -195,12 +195,12 @@ func TestNamedTypesStayStringSchemas(t *testing.T) {
 }
 
 func TestDropRejectsBadKindAndMergesResults(t *testing.T) {
-	r := &captureRunner{res: `[{"id":"a","kind":"tag","ok":false,"error":"tag still has 2 remaining task(s)"},{"id":"c","kind":"project","ok":true,"name":"P","status":"Dropped"}]`}
+	r := &captureRunner{res: `[{"id":"a","kind":"tag","ok":false,"error":{"code":"refused","message":"tag still has 2 remaining task(s)","hint":"Untag or complete its tasks, then drop it again."}},{"id":"c","kind":"project","ok":true,"name":"P","status":"Dropped"}]`}
 	got, err := (&Bridge{Runner: r}).DropObjects(context.Background(), []StructRef{{Kind: "tag", ID: "a"}, {Kind: "bogus", ID: "b"}, {Kind: "project", ID: "c"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 || got[0].OK || !strings.Contains(got[0].Error, "remaining") || got[1].OK || got[1].ID != "b" || !got[2].OK || got[2].Status != "Dropped" {
+	if len(got) != 3 || got[0].OK || !strings.Contains(errText(got[0].Error), "remaining") || got[1].OK || got[1].ID != "b" || !got[2].OK || got[2].Status != "Dropped" {
 		t.Fatalf("%+v", got)
 	}
 	if strings.Contains(r.src, "bogus") {
@@ -242,12 +242,12 @@ func TestEditStructureDecodesRecord(t *testing.T) {
 }
 
 func TestDeleteObjectsMergesScriptAndLocalResults(t *testing.T) {
-	r := &captureRunner{res: `[{"id":"a","kind":"tag","ok":true,"name":"T"},{"id":"c","kind":"project","ok":false,"error":"project has 2 remaining task(s)"}]`}
+	r := &captureRunner{res: `[{"id":"a","kind":"tag","ok":true,"name":"T"},{"id":"c","kind":"project","ok":false,"error":{"code":"refused","message":"project has 2 remaining task(s)"}}]`}
 	got, err := (&Bridge{Runner: r}).DeleteObjects(context.Background(), []StructRef{{Kind: "tag", ID: "a"}, {Kind: "bogus", ID: "b"}, {Kind: "project", ID: "c"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 || got[0].ID != "a" || !got[0].OK || got[1].ID != "b" || got[1].OK || got[2].ID != "c" || got[2].OK || !strings.Contains(got[2].Error, "remaining") {
+	if len(got) != 3 || got[0].ID != "a" || !got[0].OK || got[1].ID != "b" || got[1].OK || got[2].ID != "c" || got[2].OK || !strings.Contains(errText(got[2].Error), "remaining") {
 		t.Fatalf("%+v", got)
 	}
 	if strings.Contains(r.src, "bogus") {
@@ -370,7 +370,7 @@ func TestEditStructureProjectFieldsPerItem(t *testing.T) {
 		decodeStructEdit(t, `{"kind":"folder","id":"f","status":"Active"}`),
 		decodeStructEdit(t, `{"kind":"folder","id":"g","status":"OnHold"}`),
 	})
-	if err != nil || len(got) != 4 || !got[0].OK || got[1].OK || got[1].ID != "t" || !strings.Contains(got[1].Error, "only for projects") || !got[2].OK || got[3].OK || got[3].ID != "g" {
+	if err != nil || len(got) != 4 || !got[0].OK || got[1].OK || got[1].ID != "t" || !strings.Contains(errText(got[1].Error), "only for projects") || !got[2].OK || got[3].OK || got[3].ID != "g" {
 		t.Fatalf("%+v %v", got, err)
 	}
 	for _, want := range []string{`\"type\":\"SingleActions\"`, `\"note\":null`, `\"tags\":{\"add\":[\"t1\"]}`, `\"kind\":\"folder\",\"id\":\"f\",\"status\":\"Active\"`} {
@@ -391,7 +391,7 @@ func TestAddStructureProjectFieldsPerItem(t *testing.T) {
 		{Kind: "project", Name: "P", Type: new(ProjectType("Sequential")), Tags: []string{"home"}, EstimatedMinutes: new(Minutes(20)), Due: new("2026-11-20")},
 		{Kind: "folder", Name: "F", Type: new(ProjectType("Parallel"))},
 	})
-	if err != nil || len(got) != 2 || !got[0].OK || got[1].OK || !strings.Contains(got[1].Error, "only for projects") {
+	if err != nil || len(got) != 2 || !got[0].OK || got[1].OK || !strings.Contains(errText(got[1].Error), "only for projects") {
 		t.Fatalf("%+v %v", got, err)
 	}
 	for _, want := range []string{`\"type\":\"Sequential\"`, `\"tags\":[\"t1\"]`, `\"estimatedMinutes\":20`, `\"due\":\"2026-11-20\"`} {

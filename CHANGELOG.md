@@ -6,7 +6,10 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ### Changed
 
-- BREAKING: TODO (error and truncation behaviour; added by the parallel PR).
+- BREAKING: batch results (`add_tasks`, `edit_tasks`, `add`, `edit`, `drop`, `delete`) report a failed item's `error` as `{code, message, hint}`, no longer a string.
+- BREAKING: a failed tool call carries the same `{code, message, hint}` as JSON in its text content (no `structuredContent`). Codes: `not_found`, `ambiguous`, `invalid_argument`, `timeout`, `cancelled`, `refused`, `partial`, `unavailable`, `internal`.
+- BREAKING: `list_tasks` and `list_projects` add `truncated: true` and a `hint` when the limit cut the result; a complete result is unchanged.
+- BREAKING (Go API): `ErrNotFound` is removed (use `omni.FaultOf(err).Code`); `ListTasks` and `ListProjects` return a truncated flag as a second value.
 
 ### Added
 

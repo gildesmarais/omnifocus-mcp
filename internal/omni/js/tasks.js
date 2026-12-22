@@ -5,7 +5,7 @@
   if (args.id) {
     const t = Task.byIdentifier(args.id);
     if (!t) return [];
-    if (isProjectRoot(t)) throw new Error("task " + args.id + " is a project, use kind project");
+    if (isProjectRoot(t)) fail("invalid_argument", "task " + args.id + " is a project", "task", "Use get_project.");
     return [shapeTask(t)];
   }
 
@@ -13,11 +13,11 @@
   if (args.inbox === true) pool = flattenedTasks.filter(t => t.inInbox);
   else if (args.project) {
     const ps = flattenedProjects.filter(p => match(p, args.project));
-    if (ps.length === 0) throw new Error("project not found: " + args.project);
+    if (ps.length === 0) fail("not_found", "project not found: " + args.project, "project");
     pool = ps.flatMap(p => Array.from(p.flattenedTasks));
   }
   // A name or id that matches nothing is a typo, not an empty result.
-  if (args.tag && !flattenedTags.some(g => match(g, args.tag))) throw new Error("tag not found: " + args.tag);
+  if (args.tag && !flattenedTags.some(g => match(g, args.tag))) fail("not_found", "tag not found: " + args.tag, "tag");
   const limit = args.limit == null ? Infinity : args.limit;
   // [test, date getter] per date field with a bound set.
   const ranges = /** @type {Array<[(d: Date | null | undefined) => boolean, (t: Task) => Date | null]>} */ (/** @type {Array<[string, (t: Task) => Date | null]>} */ ([

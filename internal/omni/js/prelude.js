@@ -44,7 +44,7 @@ const withEstimateRepetition = (o, x) => {
 /** @param {ScriptArgs} r @returns {Task.RepetitionRule} */
 const makeRule = r => {
   const st = Task.RepetitionScheduleType[r.scheduleType], an = Task.AnchorDateKey[r.anchor];
-  if (!st || !an) throw new Error("repetition: unknown scheduleType or anchor");
+  if (!st || !an) fail("invalid_argument", "repetition: unknown scheduleType or anchor");
   return new Task.RepetitionRule(r.rule, null, st, an, r.catchUp);
 };
 // A task as the Task record in read.go.
@@ -73,9 +73,20 @@ const projectType = p => p.containsSingletonActions ? "SingleActions" : p.sequen
 const setProjectType = (p, type) => { p.sequential = type === "Sequential"; p.containsSingletonActions = type === "SingleActions"; };
 /** @param {object} p @param {string} k */
 const has = (p, k) => Object.prototype.hasOwnProperty.call(p, k);
-// Throws "<what> not found" for a missing lookup result, else returns it.
+// The one way a script fails with a code: Go reads the thrown text as a Fault (fault.go). code is one of not_found, invalid_argument, refused; object names what was not found (task, project, tag, folder); hint is set only where the script knows the reason better than Go's default for the code.
+/** @param {string} code @param {string} message @param {string} [object] @param {string} [hint] @returns {never} */
+// A function declaration, so tsc narrows after a call that cannot return.
+function fail(code, message, object, hint) { throw new Error(JSON.stringify({ code: code, message: message, object: object, hint: hint })); }
+// A caught exception as a fault object: one thrown by fail(), else internal.
+/** @param {unknown} e @returns {{ code: string, message: string }} */
+const faultOf = e => {
+  const m = String(e && /** @type {Error} */ (e).message || e);
+  try { const f = JSON.parse(m); if (f && f.code) return f; } catch (_) { /* plain message */ }
+  return { code: "internal", message: m };
+};
+// Throws not_found "<what> not found" for a missing lookup result, else returns it; what starts with the kind ("tag abc").
 /** @template T @param {T | null | undefined} o @param {string} what @returns {T} */
-const need = (o, what) => { if (!o) throw new Error(what + " not found"); return o; };
+const need = (o, what) => { if (!o) fail("not_found", what + " not found", what.split(" ")[0]); return o; };
 /** @param {string[] | null | undefined} ids @returns {Tag[]} */
 const tagsOf = ids => (ids || []).map(id => need(Tag.byIdentifier(id), "tag " + id));
 // The one owner of applying an add or edit item's shared fields to a task or a project (OmniFocus names them alike on both).
@@ -113,14 +124,14 @@ const isProjectRoot = t => !!(t.containingProject && t.containingProject.task ==
 /** @param {string} id @param {string} [what] @returns {Task} */
 const findTask = (id, what) => {
   const t = Task.byIdentifier(id);
-  if (!t) throw new Error((what || "task") + " not found");
-  if (isProjectRoot(t)) throw new Error((what || "task") + " " + id + " is a project, use kind project");
+  if (!t) fail("not_found", (what || "task") + " not found", "task");
+  if (isProjectRoot(t)) fail("invalid_argument", (what || "task") + " " + id + " is a project", "task", "Use kind project, or get_project.");
   return t;
 };
 // Typed as AnyKind (see omnifocus.d.ts): args.kind picks the kind at run time.
 const find = /** @type {(kind: string, id: string) => AnyKind} */ ((kind, id) => {
   if (kind === "task") return findTask(id);
-  const o = byKind[kind].byIdentifier(id); if (!o) throw new Error(kind + " not found"); return o;
+  const o = byKind[kind].byIdentifier(id); if (!o) fail("not_found", kind + " not found", kind); return o;
 });
 // True when x is o or a descendant of o (walks .parent).
 /** @param {TreeNode} o @param {TreeNode | null} x */
@@ -141,5 +152,5 @@ const shapeStruct = (kind, o) => {
 // Runs fn per item; one result per item, failures never abort the batch.
 /** @param {ScriptArgs[]} items @param {(item: ScriptArgs) => Output} fn */
 const eachItem = (items, fn) => items.map(p => {
-  try { return fn(p); } catch (e) { return { id: p.id, ok: false, error: String(e.message || e) }; }
+  try { return fn(p); } catch (e) { return { id: p.id, ok: false, error: faultOf(e) }; }
 });

@@ -183,7 +183,7 @@ type TaskEdit struct {
 type TaskResult struct {
 	ID    string `json:"id,omitempty"`
 	OK    bool   `json:"ok"`
-	Error string `json:"error,omitempty"`
+	Error *Fault `json:"error,omitempty"`
 	Task  *Task  `json:"task,omitempty"`
 }
 
@@ -234,11 +234,11 @@ func resolveTags(refs []string, tags []Tag) ([]string, error) {
 		}
 		switch len(hit) {
 		case 0:
-			return nil, fmt.Errorf("tags: unknown tag %q", r)
+			return nil, faultf(CodeNotFound, "tag", "tags: unknown tag %q", r)
 		case 1:
 			ids = append(ids, hit[0])
 		default:
-			return nil, fmt.Errorf("tags: %q is ambiguous (%d tags share that name); use an id", r, len(hit))
+			return nil, faultf(CodeAmbiguous, "tag", "tags: %q is ambiguous (%d tags share that name)", r, len(hit))
 		}
 	}
 	return ids, nil
@@ -322,7 +322,7 @@ func newPatchItem(p TaskEdit, tags []Tag) (patchItem, error) {
 // error result without reaching the script; results keep input order.
 func (b *Bridge) AddTasks(ctx context.Context, adds []TaskAdd) ([]TaskResult, error) {
 	if len(adds) == 0 {
-		return nil, errors.New("tasks: at least one task is required")
+		return nil, InvalidArgument(errors.New("tasks: at least one task is required"))
 	}
 	need := false
 	for _, a := range adds {
@@ -338,7 +338,7 @@ func (b *Bridge) AddTasks(ctx context.Context, adds []TaskAdd) ([]TaskResult, er
 // EditTasks applies patches in one script call, with the same result contract as AddTasks.
 func (b *Bridge) EditTasks(ctx context.Context, patches []TaskEdit) ([]TaskResult, error) {
 	if len(patches) == 0 {
-		return nil, errors.New("patches: at least one patch is required")
+		return nil, InvalidArgument(errors.New("patches: at least one patch is required"))
 	}
 	need := false
 	ids := make([]string, len(patches))
@@ -353,7 +353,7 @@ func (b *Bridge) EditTasks(ctx context.Context, patches []TaskEdit) ([]TaskResul
 	return runBatch(ctx, b, scriptEditTasks, len(patches), ids, failTask, func(i int) (patchItem, error) { return newPatchItem(patches[i], tags) })
 }
 
-func failTask(id, msg string) TaskResult { return TaskResult{ID: id, Error: msg} }
+func failTask(id string, f *Fault) TaskResult { return TaskResult{ID: id, Error: f} }
 
 // tagsIf reads the tag list only when some item refers to a tag.
 func (b *Bridge) tagsIf(ctx context.Context, need bool) ([]Tag, error) {
@@ -366,7 +366,7 @@ func (b *Bridge) tagsIf(ctx context.Context, need bool) ([]Tag, error) {
 // runBatch validates every item, sends the valid ones in a single script call
 // and merges script results back into input order. ids (optional) label
 // results whose item failed validation.
-func runBatch[I, R any](ctx context.Context, b *Bridge, s script, n int, ids []string, fail func(id, msg string) R, build func(int) (I, error)) ([]R, error) {
+func runBatch[I, R any](ctx context.Context, b *Bridge, s script, n int, ids []string, fail func(id string, f *Fault) R, build func(int) (I, error)) ([]R, error) {
 	results := make([]R, n)
 	var items []I
 	var slots []int
@@ -377,7 +377,7 @@ func runBatch[I, R any](ctx context.Context, b *Bridge, s script, n int, ids []s
 			if ids != nil {
 				id = ids[i]
 			}
-			results[i] = fail(id, err.Error())
+			results[i] = fail(id, FaultOf(InvalidArgument(err)))
 			continue
 		}
 		items, slots = append(items, it), append(slots, i)

@@ -10,7 +10,7 @@
       write(t);
       return { id: t.id.primaryKey, ok: true, task: shapeTask(t) };
     } catch (e) {
-      return { ok: false, error: String(e.message || e) };
+      return { ok: false, error: faultOf(e) };
     }
   });
 })
