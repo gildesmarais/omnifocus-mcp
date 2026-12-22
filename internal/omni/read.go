@@ -8,9 +8,6 @@ import (
 	"strings"
 )
 
-// ErrNotFound means no object has the requested id.
-var ErrNotFound = errors.New("not found")
-
 // Ref is an id+name pointer to a related object.
 type Ref struct {
 	ID   string `json:"id"`
@@ -241,7 +238,7 @@ func (f *TaskFilter) resolve() error {
 // ListTasks returns tasks matching f (AND-combined).
 func (b *Bridge) ListTasks(ctx context.Context, f TaskFilter) ([]Task, error) {
 	if err := f.resolve(); err != nil {
-		return nil, err
+		return nil, InvalidArgument(err)
 	}
 	var out []Task
 	if err := b.call(ctx, scriptTasks, f, &out); err != nil {
@@ -250,7 +247,7 @@ func (b *Bridge) ListTasks(ctx context.Context, f TaskFilter) ([]Task, error) {
 	return out, nil
 }
 
-// GetTask returns one task or ErrNotFound.
+// GetTask returns one task or a not_found Fault.
 func (b *Bridge) GetTask(ctx context.Context, id string) (Task, error) {
 	return getOne[Task](ctx, b, scriptTasks, "task", id)
 }
@@ -258,11 +255,11 @@ func (b *Bridge) GetTask(ctx context.Context, id string) (Task, error) {
 // ListProjects returns projects matching f.
 func (b *Bridge) ListProjects(ctx context.Context, f ProjectFilter) ([]Project, error) {
 	if f.Status != "" && !slices.Contains(filterStatuses, f.Status) {
-		return nil, fmt.Errorf("status: %q must be one of %v", f.Status, filterStatuses)
+		return nil, InvalidArgument(fmt.Errorf("status: %q must be one of %v", f.Status, filterStatuses))
 	}
 	due, errDue := resolveBound("review_due_before", f.ReviewDueBefore, true)
 	if err := errors.Join(errDue, checkLimit(f.Limit)); err != nil {
-		return nil, err
+		return nil, InvalidArgument(err)
 	}
 	f.ReviewDueBefore = due.text
 	var out []Project
@@ -272,7 +269,7 @@ func (b *Bridge) ListProjects(ctx context.Context, f ProjectFilter) ([]Project, 
 	return out, nil
 }
 
-// GetProject returns one project or ErrNotFound.
+// GetProject returns one project or a not_found Fault.
 func (b *Bridge) GetProject(ctx context.Context, id string) (Project, error) {
 	return getOne[Project](ctx, b, scriptProjects, "project", id)
 }
@@ -286,7 +283,7 @@ func (b *Bridge) ListTags(ctx context.Context) ([]Tag, error) {
 	return out, nil
 }
 
-// GetTag returns one tag or ErrNotFound.
+// GetTag returns one tag or a not_found Fault.
 func (b *Bridge) GetTag(ctx context.Context, id string) (Tag, error) {
 	return getOne[Tag](ctx, b, scriptTags, "tag", id)
 }
@@ -300,7 +297,7 @@ func (b *Bridge) ListFolders(ctx context.Context) ([]Folder, error) {
 	return out, nil
 }
 
-// GetFolder returns one folder or ErrNotFound.
+// GetFolder returns one folder or a not_found Fault.
 func (b *Bridge) GetFolder(ctx context.Context, id string) (Folder, error) {
 	return getOne[Folder](ctx, b, scriptFolders, "folder", id)
 }
@@ -309,14 +306,14 @@ func (b *Bridge) GetFolder(ctx context.Context, id string) (Folder, error) {
 func getOne[T any](ctx context.Context, b *Bridge, s script, kind, id string) (T, error) {
 	var zero T
 	if id == "" {
-		return zero, fmt.Errorf("%s id is required", kind)
+		return zero, InvalidArgument(fmt.Errorf("%s id is required", kind))
 	}
 	var out []T
 	if err := b.call(ctx, s, map[string]string{"id": id}, &out); err != nil {
 		return zero, err
 	}
 	if len(out) == 0 {
-		return zero, fmt.Errorf("%s %q: %w", kind, id, ErrNotFound)
+		return zero, faultf(CodeNotFound, kind, "%s %q: not found", kind, id)
 	}
 	return out[0], nil
 }

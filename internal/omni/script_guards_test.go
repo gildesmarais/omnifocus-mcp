@@ -14,11 +14,11 @@ import (
 func TestScriptSafetyGuards(t *testing.T) {
 	src := func(name string) string { return mustRead("js/" + name + ".js") }
 	for name, wants := range map[string][]string{
-		"prelude":                {"containingProject.task === t", "is a project, use kind project", "const inside = ", `if (kind === "task") return findTask(id)`},
+		"prelude":                {"containingProject.task === t", "is a project", "const inside = ", `if (kind === "task") return findTask(id)`},
 		scriptEditTasks.name:     {"findTask(p.id)", `findTask(p.move.parent, "parent task")`, "cannot move task into itself or its subtask", "inside(t, par)"},
 		scriptAddTasks.name:      {`findTask(a.parent, "parent task")`},
 		scriptTasks.name:         {"isProjectRoot(t)"},
-		scriptDelete.name:        {"o.flattenedTasks", "o.flattenedChildren", "remaining(", "drop it instead"},
+		scriptDelete.name:        {"o.flattenedTasks", "o.flattenedChildren", "remaining(", "Drop it instead"},
 		scriptDrop.name:          {"flattenedTags", "inside(o, g)", "remaining task(s)"},
 		scriptEditStructure.name: {"inside(o, par)", "inside(o, sib)"},
 	} {
@@ -120,12 +120,12 @@ func (r *route) Run(_ context.Context, src string) (string, error) {
 }
 
 func TestAddTasksMixedResults(t *testing.T) {
-	r := &route{res: `[{"id":"n1","ok":true,"task":{"id":"n1","name":"A","status":"Available","tags":[]}},{"ok":false,"error":"project not found"}]`}
+	r := &route{res: `[{"id":"n1","ok":true,"task":{"id":"n1","name":"A","status":"Available","tags":[]}},{"ok":false,"error":{"code":"not_found","message":"project not found","object":"project"}}]`}
 	got, err := (&Bridge{Runner: r}).AddTasks(context.Background(), []TaskAdd{{Name: "A"}, {Name: ""}, {Name: "B", Project: "gone"}})
 	if err != nil || len(got) != 3 {
 		t.Fatalf("%+v %v", got, err)
 	}
-	if !got[0].OK || got[0].ID != "n1" || got[1].OK || !strings.Contains(got[1].Error, "name") || got[2].OK || got[2].Error != "project not found" {
+	if !got[0].OK || got[0].ID != "n1" || got[1].OK || got[1].Error.Code != CodeInvalid || !strings.Contains(got[1].Error.Message, "name") || !strings.Contains(got[1].Error.Hint, "Fix the argument") || got[2].OK || got[2].Error.Code != CodeNotFound || got[2].Error.Message != "project not found" || !strings.Contains(got[2].Error.Hint, "list_projects") {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -136,11 +136,11 @@ func TestAmbiguousTagNameFailsItemOnly(t *testing.T) {
 	if err != nil || len(got) != 2 {
 		t.Fatalf("%+v %v", got, err)
 	}
-	if got[0].OK || !strings.Contains(got[0].Error, "ambiguous") || !got[1].OK {
+	if got[0].OK || got[0].Error.Code != CodeAmbiguous || !strings.Contains(got[0].Error.Message, "ambiguous") || !strings.Contains(got[0].Error.Hint, "tag id") || !got[1].OK {
 		t.Fatalf("%+v", got)
 	}
 	got, err = (&Bridge{Runner: r}).EditTasks(context.Background(), []TaskEdit{decodeEdit(t, `{"id":"a","tags":{"add":["dup"]}}`)})
-	if err != nil || got[0].OK || !strings.Contains(got[0].Error, "ambiguous") {
+	if err != nil || got[0].OK || got[0].Error.Code != CodeAmbiguous {
 		t.Fatalf("%+v %v", got, err)
 	}
 }
@@ -158,5 +158,14 @@ func TestTagLookupFailureFailsBatchBeforeWrite(t *testing.T) {
 		if s == "write" {
 			t.Fatal("write script ran after tag lookup failed")
 		}
+	}
+}
+
+// An unknown tag name fails its item as not_found with a list_tags hint; the rest still run.
+func TestUnknownTagNameFailsItemAsNotFound(t *testing.T) {
+	r := &route{tags: `[{"id":"t1","name":"home"}]`, res: `[{"id":"n1","ok":true,"task":{"id":"n1","name":"B","status":"Available","tags":[]}}]`}
+	got, err := (&Bridge{Runner: r}).AddTasks(context.Background(), []TaskAdd{{Name: "A", Tags: []string{"nope"}}, {Name: "B"}})
+	if err != nil || len(got) != 2 || got[0].OK || got[0].Error.Code != CodeNotFound || !strings.Contains(got[0].Error.Hint, "list_tags") || !got[1].OK {
+		t.Fatalf("%+v %v", got, err)
 	}
 }

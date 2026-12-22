@@ -256,7 +256,7 @@ func TestAddValidation(t *testing.T) {
 }
 
 func TestEditTasksMergesPerItemResults(t *testing.T) {
-	r := &captureRunner{res: `[{"id":"a","ok":true,"task":{"id":"a","name":"N","status":"Available","tags":[]}},{"id":"c","ok":false,"error":"task not found"}]`}
+	r := &captureRunner{res: `[{"id":"a","ok":true,"task":{"id":"a","name":"N","status":"Available","tags":[]}},{"id":"c","ok":false,"error":{"code":"not_found","message":"task not found","object":"task"}}]`}
 	b := &Bridge{Runner: r}
 	patches := []TaskEdit{
 		decodeEdit(t, `{"id":"a","name":"N"}`),
@@ -267,7 +267,7 @@ func TestEditTasksMergesPerItemResults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 || !got[0].OK || got[0].Task.Name != "N" || got[1].OK || got[1].ID != "b" || !strings.Contains(got[1].Error, "due") || got[2].OK || got[2].Error != "task not found" {
+	if len(got) != 3 || !got[0].OK || got[0].Task.Name != "N" || got[1].OK || got[1].ID != "b" || !strings.Contains(errText(got[1].Error), "due") || got[2].OK || errText(got[2].Error) != "task not found" {
 		t.Fatalf("%+v", got)
 	}
 	if strings.Contains(r.src, `nope`) {
@@ -282,7 +282,7 @@ func TestTaskFieldsReachScriptAndBadItemsStayOut(t *testing.T) {
 		decodeEdit(t, `{"id":"b","restore":true,"complete":true}`),
 		decodeEdit(t, `{"id":"c","estimatedMinutes":-3}`),
 	})
-	if err != nil || len(got) != 3 || !got[0].OK || got[1].OK || got[1].ID != "b" || !strings.Contains(got[1].Error, "restore") || got[2].OK || !strings.Contains(got[2].Error, "estimatedMinutes") {
+	if err != nil || len(got) != 3 || !got[0].OK || got[1].OK || got[1].ID != "b" || !strings.Contains(errText(got[1].Error), "restore") || got[2].OK || !strings.Contains(errText(got[2].Error), "estimatedMinutes") {
 		t.Fatalf("%+v %v", got, err)
 	}
 	for _, want := range []string{`\"estimatedMinutes\":15`, `\"scheduleType\":\"Regularly\"`, `\"anchor\":\"DueDate\"`, `\"catchUp\":true`, `\"sequential\":true`, `\"completedByChildren\":true`, `\"restore\":true`} {

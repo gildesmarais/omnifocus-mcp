@@ -10,7 +10,7 @@
       const ids = new Set([o.id.primaryKey]);
       flattenedTags.forEach(g => { if (inside(o, g)) ids.add(g.id.primaryKey); });
       const n = new Set(flattenedTags.filter(g => ids.has(g.id.primaryKey)).flatMap(g => g.remainingTasks.map(t => t.id.primaryKey))).size;
-      if (n > 0) throw new Error("tag still has " + n + " remaining task(s); untag or complete them first");
+      if (n > 0) fail("refused", "tag still has " + n + " remaining task(s)", "tag", "Untag or complete its tasks, then drop it again.");
       o.status = Tag.Status.Dropped;
     }
     return shapeStruct(p.kind, o);

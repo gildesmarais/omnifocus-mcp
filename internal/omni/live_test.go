@@ -4,7 +4,6 @@ package omni
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -132,8 +131,8 @@ func TestLiveReads(t *testing.T) {
 			t.Fatalf("get_folder %v", err)
 		}
 	}
-	if _, err := b.GetTask(ctx, "does-not-exist"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("want ErrNotFound, got %v", err)
+	if _, err := b.GetTask(ctx, "does-not-exist"); FaultOf(err).Code != CodeNotFound {
+		t.Fatalf("want a not_found fault, got %v", err)
 	}
 }
 
@@ -310,8 +309,8 @@ func TestLiveUnknownFilterIsNotFound(t *testing.T) {
 	ctx := context.Background()
 	b := New()
 	for _, f := range []TaskFilter{{Project: "mcp-test-no-such-project"}, {Tag: "mcp-test-no-such-tag"}} {
-		if _, err := b.ListTasks(ctx, f); !errors.Is(err, ErrNotFound) {
-			t.Errorf("%+v: got %v, want ErrNotFound", f, err)
+		if _, err := b.ListTasks(ctx, f); FaultOf(err).Code != CodeNotFound {
+			t.Errorf("%+v: got %v, want a not_found fault", f, err)
 		}
 	}
 }

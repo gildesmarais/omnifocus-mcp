@@ -17,7 +17,9 @@ Semantics the schema cannot express are in semantics.md. -->
 >
 > Batch tools return one result per item, in order; a failing item never aborts the rest, and the edits within one item are not atomic.
 >
-> Calls run one at a time. After a read timeout, narrow the filters or set a limit. A timed-out write may have applied wholly or partly: list the affected objects before retrying.
+> Every failure, whole call or one batch item, is {code, message, hint}: act on the hint, branch on the code (not_found, ambiguous, invalid_argument, timeout, cancelled, refused, partial, unavailable, internal). unavailable means OmniFocus is not running or not allowed: tell the user.
+>
+> Calls run one at a time. After a read timeout, narrow the filters or set a limit. A write that fails with partial may have applied wholly or partly: list the affected objects before retrying.
 >
 > drop is reversible, delete is not: use delete only on explicit intent.
 >
@@ -76,7 +78,10 @@ Create projects, tags or folders in one batch. parent is a folder id (project, f
 | --- | --- | --- | --- |
 | `results` | `object[] \| null` | yes |  |
 | `results[].ok` | `boolean` | yes |  |
-| `results[].error` | `string` | no |  |
+| `results[].error` | `object \| null` | no |  |
+| `results[].error.code` | `string` | yes | not_found, ambiguous, invalid_argument, timeout, cancelled, refused, partial (a write that may have half-applied), unavailable (OmniFocus not running or not allowed: tell the user) or internal. |
+| `results[].error.hint` | `string` | yes | the next step, one short sentence. |
+| `results[].error.message` | `string` | yes |  |
 | `results[].id` | `string` | no |  |
 | `results[].kind` | `string` | no |  |
 | `results[].name` | `string` | no |  |
@@ -120,7 +125,10 @@ Create tasks in one batch. A task goes to the inbox unless project (id) or paren
 | --- | --- | --- | --- |
 | `results` | `object[] \| null` | yes |  |
 | `results[].ok` | `boolean` | yes |  |
-| `results[].error` | `string` | no |  |
+| `results[].error` | `object \| null` | no |  |
+| `results[].error.code` | `string` | yes | not_found, ambiguous, invalid_argument, timeout, cancelled, refused, partial (a write that may have half-applied), unavailable (OmniFocus not running or not allowed: tell the user) or internal. |
+| `results[].error.hint` | `string` | yes | the next step, one short sentence. |
+| `results[].error.message` | `string` | yes |  |
 | `results[].id` | `string` | no |  |
 | `results[].task` | `object \| null` | no |  |
 | `results[].task.added` | `string` | yes |  |
@@ -179,7 +187,10 @@ Permanently delete tasks, projects, tags or folders. IRREVERSIBLE; prefer drop. 
 | --- | --- | --- | --- |
 | `results` | `object[] \| null` | yes |  |
 | `results[].ok` | `boolean` | yes |  |
-| `results[].error` | `string` | no |  |
+| `results[].error` | `object \| null` | no |  |
+| `results[].error.code` | `string` | yes | not_found, ambiguous, invalid_argument, timeout, cancelled, refused, partial (a write that may have half-applied), unavailable (OmniFocus not running or not allowed: tell the user) or internal. |
+| `results[].error.hint` | `string` | yes | the next step, one short sentence. |
+| `results[].error.message` | `string` | yes |  |
 | `results[].id` | `string` | no |  |
 | `results[].kind` | `string` | no |  |
 | `results[].name` | `string` | no |  |
@@ -208,7 +219,10 @@ Drop tasks, projects, tags or folders: reversible, and the safe way to retire an
 | --- | --- | --- | --- |
 | `results` | `object[] \| null` | yes |  |
 | `results[].ok` | `boolean` | yes |  |
-| `results[].error` | `string` | no |  |
+| `results[].error` | `object \| null` | no |  |
+| `results[].error.code` | `string` | yes | not_found, ambiguous, invalid_argument, timeout, cancelled, refused, partial (a write that may have half-applied), unavailable (OmniFocus not running or not allowed: tell the user) or internal. |
+| `results[].error.hint` | `string` | yes | the next step, one short sentence. |
+| `results[].error.message` | `string` | yes |  |
 | `results[].id` | `string` | no |  |
 | `results[].kind` | `string` | no |  |
 | `results[].name` | `string` | no |  |
@@ -265,7 +279,10 @@ Patch projects, tags or folders in one batch. All kinds: name, status, move unde
 | --- | --- | --- | --- |
 | `results` | `object[] \| null` | yes |  |
 | `results[].ok` | `boolean` | yes |  |
-| `results[].error` | `string` | no |  |
+| `results[].error` | `object \| null` | no |  |
+| `results[].error.code` | `string` | yes | not_found, ambiguous, invalid_argument, timeout, cancelled, refused, partial (a write that may have half-applied), unavailable (OmniFocus not running or not allowed: tell the user) or internal. |
+| `results[].error.hint` | `string` | yes | the next step, one short sentence. |
+| `results[].error.message` | `string` | yes |  |
 | `results[].id` | `string` | no |  |
 | `results[].kind` | `string` | no |  |
 | `results[].name` | `string` | no |  |
@@ -317,7 +334,10 @@ Patch tasks in one batch; null clears note, defer/due/planned, estimatedMinutes 
 | --- | --- | --- | --- |
 | `results` | `object[] \| null` | yes |  |
 | `results[].ok` | `boolean` | yes |  |
-| `results[].error` | `string` | no |  |
+| `results[].error` | `object \| null` | no |  |
+| `results[].error.code` | `string` | yes | not_found, ambiguous, invalid_argument, timeout, cancelled, refused, partial (a write that may have half-applied), unavailable (OmniFocus not running or not allowed: tell the user) or internal. |
+| `results[].error.hint` | `string` | yes | the next step, one short sentence. |
+| `results[].error.message` | `string` | yes |  |
 | `results[].id` | `string` | no |  |
 | `results[].task` | `object \| null` | no |  |
 | `results[].task.added` | `string` | yes |  |

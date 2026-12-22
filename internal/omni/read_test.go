@@ -3,7 +3,6 @@ package omni
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -383,8 +382,8 @@ func TestGetters(t *testing.T) {
 		t.Fatalf("folder %+v %v", f, err)
 	}
 	empty := &Bridge{Runner: &captureRunner{res: `[]`}}
-	if _, err := empty.GetTask(ctx, "zz"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("want ErrNotFound, got %v", err)
+	if _, err := empty.GetTask(ctx, "zz"); FaultOf(err).Code != CodeNotFound {
+		t.Fatalf("want a not_found fault, got %v", err)
 	}
 	if _, err := empty.GetFolder(ctx, ""); err == nil {
 		t.Fatal("want id required error")
@@ -447,5 +446,23 @@ func TestProjectTypeCheck(t *testing.T) {
 	}
 	if got := strings.Join(ProjectType("").names(), ","); got != "Parallel,Sequential,SingleActions" {
 		t.Errorf("project types: %s", got)
+	}
+}
+
+// Validation failures are invalid_argument and never reach a script.
+func TestListValidationFailuresAreInvalidArgument(t *testing.T) {
+	r := &captureRunner{res: `[]`}
+	b := &Bridge{Runner: r}
+	neg := -1
+	_, e1 := b.ListTasks(context.Background(), TaskFilter{Limit: &neg})
+	_, e2 := b.ListProjects(context.Background(), ProjectFilter{Status: "Bogus"})
+	_, e3 := b.GetTask(context.Background(), "")
+	for _, err := range []error{e1, e2, e3} {
+		if f := FaultOf(err); f.Code != CodeInvalid {
+			t.Errorf("got %+v", f)
+		}
+	}
+	if r.src != "" {
+		t.Errorf("a script ran: %s", r.src)
 	}
 }

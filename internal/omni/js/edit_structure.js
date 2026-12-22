@@ -10,12 +10,12 @@
       if (p.move.parent === null) pos = tag ? tags.ending : library.ending;
       else {
         const par = find(tag ? "tag" : "folder", p.move.parent);
-        if (nested && inside(o, par)) throw new Error("cannot move " + p.kind + " into itself");
+        if (nested && inside(o, par)) fail("invalid_argument", "cannot move " + p.kind + " into itself", p.kind, "Pick a parent outside the object.");
         pos = par.ending;
       }
     } else if (p.reorder) {
       const sib = find(p.kind, p.reorder.before || p.reorder.after);
-      if (nested && inside(o, sib)) throw new Error("cannot reorder " + p.kind + " relative to its own descendant");
+      if (nested && inside(o, sib)) fail("invalid_argument", "cannot reorder " + p.kind + " relative to its own descendant", p.kind, "Pick a sibling that is not inside the object.");
       pos = p.reorder.before ? sib.before : sib.after;
     }
     if (pos) { if (tag) moveTags([o], pos); else moveSections([o], pos); }

@@ -81,9 +81,9 @@ type Runner interface {
 
 var (
 	// ErrNotRunning means OmniFocus is not running (or not reachable).
-	ErrNotRunning = errors.New("OmniFocus is not running; start it and retry")
+	ErrNotRunning = &Fault{Code: CodeUnavailable, Message: "OmniFocus is not running", Hint: "Open OmniFocus, then retry."}
 	// ErrNotAuthorized means macOS Automation permission for OmniFocus is missing.
-	ErrNotAuthorized = errors.New("not authorized to control OmniFocus; allow it for this process under System Settings > Privacy & Security > Automation")
+	ErrNotAuthorized = &Fault{Code: CodeUnavailable, Message: "not authorized to control OmniFocus", Hint: "Allow Automation for OmniFocus in System Settings → Privacy & Security, then retry."}
 )
 
 // Bridge calls named embedded scripts with JSON arguments and decodes JSON results.
@@ -165,7 +165,7 @@ func (b *Bridge) call(ctx context.Context, s script, args, out any) error {
 	// slot is bounded by the caller's ctx, so a queued call does not lose
 	// its own budget to the call ahead of it.
 	if err := b.acquire(ctx); err != nil {
-		return fmt.Errorf("%s: waiting for an earlier OmniFocus call: %w", s.name, err)
+		return waitFault(s, err)
 	}
 	defer b.release()
 	timeout := b.timeoutFor(s)
@@ -175,10 +175,7 @@ func (b *Bridge) call(ctx context.Context, s script, args, out any) error {
 	res, err := b.Runner.Run(ctx, src)
 	if err != nil {
 		if cerr := ctx.Err(); cerr != nil {
-			if !errors.Is(err, cerr) {
-				err = fmt.Errorf("%w: %w", cerr, err)
-			}
-			return fmt.Errorf("%s: %w (%s)", s.name, err, deadlineHint(s, timeout, parent.Err() == nil))
+			return endedFault(s, timeout, parent.Err() == nil, cerr, err)
 		}
 		return fmt.Errorf("%s: %w", s.name, err)
 	}
@@ -188,22 +185,34 @@ func (b *Bridge) call(ctx context.Context, s script, args, out any) error {
 	return nil
 }
 
-// deadlineHint owns the wording appended to an error from an ended context:
-// what happened and what to do. ownTimeout is true when this bridge's per-call
-// timeout fired; a caller's cancel or deadline is reported as "cancelled" and
-// gets no query-narrowing advice, since the bridge's budget was not the cause.
-func deadlineHint(s script, timeout time.Duration, ownTimeout bool) string {
-	what := "cancelled by the caller"
+// waitFault is the failure of a call whose ctx ended before it got the slot:
+// nothing ran, so it is never partial.
+func waitFault(s script, err error) *Fault {
+	code := CodeCancelled
+	if errors.Is(err, context.DeadlineExceeded) {
+		code = CodeTimeout
+	}
+	return faultf(code, "", "%s: gave up waiting for an earlier OmniFocus call: %w", s.name, err)
+}
+
+// endedFault owns the failure of a call whose context ended while the script
+// ran. A write may have half-applied whatever ended it, so it is partial and
+// the message names timeout or cancel. A read is timeout when this bridge's
+// per-call timeout fired (ownTimeout), cancelled when the caller's context
+// ended, since the bridge's budget was then not the cause.
+func endedFault(s script, timeout time.Duration, ownTimeout bool, cerr, runErr error) *Fault {
+	if !errors.Is(runErr, cerr) {
+		runErr = fmt.Errorf("%w: %w", cerr, runErr)
+	}
+	what, code := "cancelled by the caller", CodeCancelled
 	if ownTimeout {
-		what = "timed out after " + timeout.String()
+		what, code = "timed out after "+timeout.String(), CodeTimeout
 	}
 	if s.write {
-		return what + ": the batch may have partially applied in OmniFocus; re-list before retrying"
+		what += "; the batch may have partially applied"
+		code = CodePartial
 	}
-	if !ownTimeout {
-		return what
-	}
-	return what + ": OmniFocus busy or the query too broad; narrow the filters, set a limit, or retry later"
+	return &Fault{Code: code, Message: s.name + ": " + what, Hint: hintFor(code, ""), cause: runErr}
 }
 
 // compose builds the Omni Automation source. Arguments travel as a JSON string
@@ -262,7 +271,8 @@ func (OsascriptRunner) Run(ctx context.Context, source string) (string, error) {
 	return strings.TrimSpace(stdout.String()), nil
 }
 
-// classify maps osascript stderr to actionable errors.
+// classify maps osascript stderr to actionable errors. A script reports its
+// own failures through the prelude's fail(): a JSON fault as the error text.
 func classify(stderr string, cause error) error {
 	switch {
 	case strings.Contains(stderr, "-1743") || strings.Contains(stderr, "Not authorized"):
@@ -270,12 +280,15 @@ func classify(stderr string, cause error) error {
 	case strings.Contains(stderr, "-600") || strings.Contains(stderr, "isn't running"):
 		return ErrNotRunning
 	}
-	if m := notFoundRE.FindStringSubmatch(stderr); m != nil {
-		return fmt.Errorf("%s %q: %w", m[1], m[2], ErrNotFound)
+	if m := scriptFaultRE.FindStringSubmatch(stderr); m != nil {
+		var f Fault
+		if json.Unmarshal([]byte(m[1]), &f) == nil && f.Message != "" {
+			return &f
+		}
 	}
 	return fmt.Errorf("osascript: %w: %s", cause, strings.TrimSpace(stderr))
 }
 
-// notFoundRE matches the error list_tasks throws for a project or tag filter
-// that names nothing, e.g. "Error: project not found: X (-2700)".
-var notFoundRE = regexp.MustCompile(`(?m)\b(project|tag) not found: (.*?)(?: \(-?\d+\))?\s*$`)
+// scriptFaultRE matches a fault a script threw at the top level, e.g.
+// `execution error: Error: {"code":"not_found",...} (-2700)`.
+var scriptFaultRE = regexp.MustCompile(`(?m)Error: (\{.*\})(?: \(-?\d+\))?\s*$`)

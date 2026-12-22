@@ -35,7 +35,7 @@ func TestLiveStructureWrites(t *testing.T) {
 	}
 	refuse := func(r StructResult, want string) {
 		t.Helper()
-		if r.OK || !strings.Contains(r.Error, want) {
+		if r.OK || !strings.Contains(errText(r.Error), want) {
 			t.Fatalf("want refusal %q: %+v", want, r)
 		}
 	}
@@ -222,7 +222,7 @@ func TestLiveKindAndDeleteGuards(t *testing.T) {
 	}
 	refuse := func(r StructResult, err error, want string) {
 		t.Helper()
-		if err != nil || r.OK || !strings.Contains(r.Error, want) {
+		if err != nil || r.OK || !strings.Contains(errText(r.Error), want) {
 			t.Fatalf("want refusal %q: %+v %v", want, r, err)
 		}
 	}
@@ -243,10 +243,10 @@ func TestLiveKindAndDeleteGuards(t *testing.T) {
 	}
 	yes := true
 	rs, err := b.EditTasks(ctx, []TaskEdit{{ID: p, Flagged: &yes}, {ID: other, Move: &Move{Parent: p}}})
-	if err != nil || rs[0].OK || rs[1].OK || !strings.Contains(rs[0].Error, "is a project") || !strings.Contains(rs[1].Error, "is a project") {
+	if err != nil || rs[0].OK || rs[1].OK || !strings.Contains(errText(rs[0].Error), "is a project") || !strings.Contains(errText(rs[1].Error), "is a project") {
 		t.Fatalf("edit_tasks: %+v %v", rs, err)
 	}
-	if rs, err := b.AddTasks(ctx, []TaskAdd{{Name: "mcp-test-x", Parent: p}}); err != nil || rs[0].OK || !strings.Contains(rs[0].Error, "is a project") {
+	if rs, err := b.AddTasks(ctx, []TaskAdd{{Name: "mcp-test-x", Parent: p}}); err != nil || rs[0].OK || !strings.Contains(errText(rs[0].Error), "is a project") {
 		t.Fatalf("add_tasks parent: %+v %v", rs, err)
 	}
 	r, err := b.DropObjects(ctx, []StructRef{{Kind: "task", ID: p}})

@@ -1,6 +1,7 @@
 package omni
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -198,16 +199,31 @@ func TestTasksStatusReadOnlyWhenAsked(t *testing.T) {
 	}
 }
 
+// A script's thrown error is a Fault; classify decodes it from the osascript text.
+func thrown(t *testing.T, err error) *Fault {
+	t.Helper()
+	if err == nil {
+		t.Fatal("script did not throw")
+	}
+	f, ok := classify("execution error: Error: "+err.Error()+" (-2700)", errors.New("exit status 1")).(*Fault)
+	if !ok {
+		t.Fatalf("not a fault: %v", err)
+	}
+	return f
+}
+
 func TestTasksUnknownProjectOrTagIsAnError(t *testing.T) {
 	for _, tc := range []struct {
 		args map[string]any
 		want string
+		hint string
 	}{
-		{map[string]any{"project": "Nope"}, "project not found: Nope"},
-		{map[string]any{"tag": "nope"}, "tag not found: nope"},
+		{map[string]any{"project": "Nope"}, "project not found: Nope", "list_projects"},
+		{map[string]any{"tag": "nope"}, "tag not found: nope", "list_tags"},
 	} {
-		if r := runJS(t, scriptTasks, sample, tc.args); r.err == nil || r.err.Error() != tc.want {
-			t.Errorf("%v: err = %v, want %q", tc.args, r.err, tc.want)
+		f := thrown(t, runJS(t, scriptTasks, sample, tc.args).err)
+		if f.Code != CodeNotFound || f.Message != tc.want || !strings.Contains(f.Hint, tc.hint) {
+			t.Errorf("%v: fault = %+v, want not_found %q with a %s hint", tc.args, f, tc.want, tc.hint)
 		}
 	}
 	// A known project or tag with no matching tasks stays an empty list, not an error.
@@ -228,12 +244,12 @@ func TestDeleteRefusesProjectWithRemainingTasks(t *testing.T) {
 	var res []struct {
 		ID    string
 		OK    bool
-		Error string
+		Error *Fault
 	}
 	if err := json.Unmarshal([]byte(r.out), &res); err != nil {
 		t.Fatal(err)
 	}
-	if len(res) != 2 || res[0].OK || !strings.Contains(res[0].Error, "2 remaining task(s)") || !res[1].OK {
+	if len(res) != 2 || res[0].OK || res[0].Error.Code != CodeRefused || !strings.Contains(res[0].Error.Message, "2 remaining task(s)") || !strings.Contains(res[0].Error.Hint, "Drop it instead") || !res[1].OK {
 		t.Fatalf("results = %+v", res)
 	}
 	if !reflect.DeepEqual(r.deleted, []string{"p3"}) {
@@ -246,17 +262,24 @@ func TestDropRefusesTagWithRemainingTasks(t *testing.T) {
 	if r.err != nil {
 		t.Fatal(r.err)
 	}
-	if !strings.Contains(r.out, `"ok":false`) || !strings.Contains(r.out, "tag still has 2 remaining task(s)") {
-		t.Errorf("result = %s", r.out)
+	var res []struct {
+		OK    bool
+		Error *Fault
+	}
+	if err := json.Unmarshal([]byte(r.out), &res); err != nil || len(res) != 1 || res[0].OK {
+		t.Fatalf("result = %s (%v)", r.out, err)
+	}
+	if f := res[0].Error; f.Code != CodeRefused || !strings.Contains(f.Message, "tag still has 2 remaining task(s)") || !strings.Contains(f.Hint, "Untag or complete") {
+		t.Errorf("fault = %+v", f)
 	}
 }
 
 // Task.byIdentifier(projectId) returns the project's root task; every task
 // lookup must refuse it rather than treat a project as a task.
 func TestProjectIDIsNotATask(t *testing.T) {
-	const want = "task p1 is a project, use kind project"
-	if r := runJS(t, scriptTasks, sample, map[string]any{"id": "p1"}); r.err == nil || r.err.Error() != want {
-		t.Errorf("tasks: err = %v, want %q", r.err, want)
+	const want = "task p1 is a project"
+	if f := thrown(t, runJS(t, scriptTasks, sample, map[string]any{"id": "p1"}).err); f.Code != CodeInvalid || f.Message != want || !strings.Contains(f.Hint, "get_project") {
+		t.Errorf("tasks: fault = %+v, want invalid_argument %q", f, want)
 	}
 	for _, s := range []script{scriptDrop, scriptDelete} {
 		r := runJS(t, s, sample, map[string]any{"items": []map[string]any{{"kind": "task", "id": "p1"}}})
@@ -280,5 +303,43 @@ func TestCollectionsAreIndexable(t *testing.T) {
 	}
 	if want := `["t1","t6","t3","g2",false,true]`; r.out != want {
 		t.Errorf("out = %s, want %s", r.out, want)
+	}
+}
+
+// gojaRunner runs a composed script in the fake OmniFocus, so a Bridge test can
+// exercise a script end to end.
+type gojaRunner struct{ world fakeWorld }
+
+func (g gojaRunner) Run(_ context.Context, src string) (string, error) {
+	w, err := json.Marshal(g.world)
+	if err != nil {
+		return "", err
+	}
+	vm := goja.New()
+	if _, err := vm.RunString(fakeOmni + "\nbuild(" + string(w) + ");"); err != nil {
+		return "", err
+	}
+	v, err := vm.RunString(src)
+	if err != nil {
+		return "", err
+	}
+	return v.String(), nil
+}
+
+// A failing script reaches the bridge as a coded Fault: a missing id from a write item.
+func TestScriptFaultsDecodePerItem(t *testing.T) {
+	b := &Bridge{Runner: gojaRunner{sample}}
+	got, err := b.DeleteObjects(context.Background(), []StructRef{{Kind: "project", ID: "p1"}, {Kind: "tag", ID: "nope"}, {Kind: "task", ID: "p1"}})
+	if err != nil || len(got) != 3 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	want := []struct {
+		code Code
+		hint string
+	}{{CodeRefused, "Drop it instead"}, {CodeNotFound, "list_tags"}, {CodeInvalid, "get_project"}}
+	for i, w := range want {
+		if got[i].OK || got[i].Error == nil || got[i].Error.Code != w.code || !strings.Contains(got[i].Error.Hint, w.hint) {
+			t.Errorf("item %d: %+v, want %s with hint containing %q", i, got[i].Error, w.code, w.hint)
+		}
 	}
 }

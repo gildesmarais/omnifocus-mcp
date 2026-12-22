@@ -4,12 +4,25 @@ Hand-written companion to the generated [tool reference](tools.md). The referenc
 
 ## Conventions
 
-- Ids are OmniFocus `primaryKey` strings. A project id is not a task id: `get_task`, `edit_tasks`, `add_tasks` parents and `drop`/`delete` with kind `task` reject it with "is a project, use kind project".
+- Ids are OmniFocus `primaryKey` strings. A project id is not a task id: `get_task`, `edit_tasks`, `add_tasks` parents and `drop`/`delete` with kind `task` reject it as `invalid_argument` ("is a project", hint: use kind project).
 - Dates are ISO 8601 strings: `2026-11-18`, `2026-11-18T08:00:00`, or with an offset (`2026-11-18T08:00:00Z`, `...+01:00`). No offset means local time. A date-only value means 00:00 local time when written; as a filter bound it covers its whole day. Returned dates are local time without an offset.
 - In patches, an omitted field means unchanged and an explicit `null` clears (dates, note, `estimatedMinutes`, `repetition`).
 - `null` on a field that cannot be cleared is rejected by the schema and fails the whole call before any script runs; only clearable fields accept `null` per item. The same holds for any value outside a field's schema: a repetition `scheduleType` or `anchor`, review `unit` or project `type` not in the listed names, a negative `estimatedMinutes`, `steps` below 1. `limit: null` (all) is the one `null` the list tools accept.
 - Invalid input is rejected before any script runs.
 - Batch tools apply items in order and return one result per item (`ok` or `error`). One failing item never aborts the batch.
+- Every failure, a whole call (`isError` result) or one batch item (`error`), is one object `{code, message, hint}`, as JSON in the text content and in `structuredContent` for a whole call. Branch on `code`, read `message`, do what `hint` says.
+
+  | code | meaning | typical hint |
+  | --- | --- | --- |
+  | `not_found` | an id, project, tag or folder does not exist | `list_projects` (or `list_tasks`, `list_tags`, `list_folders`) to find the id |
+  | `ambiguous` | a name matches several tags | pass the tag id |
+  | `invalid_argument` | the input is rejected: schema, contradictory filters, a bad value, a project id used as a task | fix the argument named in the message |
+  | `refused` | a guard stopped it: a tag with remaining tasks cannot be dropped; `delete` of a non-empty or not-dropped object | drop it instead, or what the guard names |
+  | `timeout` | a read ran past its limit, or the call waited too long for an earlier call | narrow the filters or set a limit; retry later |
+  | `cancelled` | the caller cancelled a read or its wait | call again if still needed |
+  | `partial` | a write died (timeout or cancel, named in the message) after it started and may have half-applied | list the affected objects before retrying |
+  | `unavailable` | OmniFocus is not running, or Automation is not allowed | tell the user: open OmniFocus / allow Automation |
+  | `internal` | anything else, including an error OmniFocus raised that has no code | retry once, then report the message |
 - Getters are per type (`get_task`, `get_project`, `get_tag`, `get_folder`) rather than one `get`, so each has a precise output schema instead of a union.
 
 ## Reading
@@ -18,7 +31,7 @@ Hand-written companion to the generated [tool reference](tools.md). The referenc
 
 - Filters combine with AND. `list_tasks` hides nothing by default: completed and dropped tasks are returned too, so the `completed_*` bounds and `dropped: true` find them without any extra switch.
 - `inbox` includes nested inbox tasks and cannot be combined with `project`.
-- `project` and `tag` take an id or name. An id or name that matches no project or tag is an error (`project not found: ...` / `tag not found: ...`, reported as not found); a known one with no matching tasks returns an empty list.
+- `project` and `tag` take an id or name. An id or name that matches no project or tag is a `not_found` failure (`project not found: ...` / `tag not found: ...`); a known one with no matching tasks returns an empty list.
 - `available` means not blocked, deferred, completed or dropped. `untagged` means no tags, `repeating` means a repetition rule. `untagged`, `repeating` and `dropped` take bools: `true` returns only those, `false` excludes them.
 - Range filters each take one date: `due_*`, `defer_*`, `planned_*`, `completed_*` (the completion date), `modified_*`, `added_*`. `_before` means on or before and `_after` on or after. A date-only value covers its whole local day: as a `_before` bound it ends at 23:59:59 that day, as an `_after` bound it starts at 00:00:00. A task without that date never matches a bound on it. `review_due_before` on `list_projects` follows the same rule.
 - `search` is a substring match over name and note. `limit` defaults to 50; `null` means all.
@@ -46,7 +59,7 @@ Returned by `list_tasks`, `get_task`, and the write results:
 
 - `list_tags` includes status and `remainingTasks`; `list_folders` includes parent and status.
 - `list_perspectives` returns `{perspectives: [{id|null, name, builtin}]}`.
-- `get_task`, `get_project`, `get_tag`, `get_folder` take `{id}` and error if not found.
+- `get_task`, `get_project`, `get_tag`, `get_folder` take `{id}` and fail with `not_found` if there is none.
 
 ## Task writes
 
@@ -75,7 +88,7 @@ Each tool takes `{items: [...]}` and returns `{results: [{id, kind, ok, error?, 
 
 ## Destructive (`drop`, `delete`)
 
-Items are `{kind: task|project|tag|folder, id}`, with the same result shape as structure writes. The safety checks run inside OmniFocus, because only it can count remaining tasks, and a refusal appears as that item's `error`.
+Items are `{kind: task|project|tag|folder, id}`, with the same result shape as structure writes. The safety checks run inside OmniFocus, because only it can count remaining tasks, and a refusal appears as that item's `error` with code `refused`.
 
 - `drop` can be undone through this server for projects, tags and folders by editing their status back to `Active`, and for tasks with `edit_tasks` `restore: true`. Dropping a project drops its tasks, and dropping a folder drops its projects. A tag can be dropped only when neither it nor any descendant tag has remaining tasks.
 - `delete` is irreversible.
