@@ -1,0 +1,208 @@
+package omni
+
+import (
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/dop251/goja"
+)
+
+// The harness runs the embedded scripts, byte for byte as the bridge sends
+// them (compose: prelude + script + JSON args), in an in-process JS engine over
+// a fake OmniFocus object model (testdata/fake_omni.js). It exists because
+// source-substring guards cannot tell whether a script works against Omni's
+// collections, which are not JS Arrays. Nothing here shells out.
+
+//go:embed testdata/fake_omni.js
+var fakeOmni string
+
+type fakeTask struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Note        string   `json:"note,omitempty"`
+	Flagged     bool     `json:"flagged,omitempty"`
+	Completed   bool     `json:"completed,omitempty"`
+	Status      string   `json:"status,omitempty"`
+	Inbox       bool     `json:"inbox,omitempty"`
+	Project     string   `json:"project,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
+	Due         string   `json:"due,omitempty"`
+	CompletedAt string   `json:"completedAt,omitempty"`
+}
+
+type fakeNamed struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type fakeWorld struct {
+	Tasks    []fakeTask  `json:"tasks"`
+	Projects []fakeNamed `json:"projects"`
+	Tags     []fakeNamed `json:"tags"`
+}
+
+type jsRun struct {
+	out     string         // the script's JSON result
+	reads   map[string]int // task property reads, by property name
+	deleted []string       // ids passed to deleteObject
+	err     error          // the script's thrown error
+}
+
+// runJS runs script s over world with args, as the bridge would.
+func runJS(t *testing.T, s script, world fakeWorld, args any) jsRun {
+	t.Helper()
+	body, err := s.body()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return runBody(t, body, world, args)
+}
+
+func runBody(t *testing.T, body string, world fakeWorld, args any) jsRun {
+	t.Helper()
+	src, err := compose(body, args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := json.Marshal(world)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vm := goja.New()
+	if _, err := vm.RunString(fakeOmni + "\nbuild(" + string(w) + ");"); err != nil {
+		t.Fatalf("fake world: %v", err)
+	}
+	var r jsRun
+	v, err := vm.RunString(src)
+	if err != nil {
+		var ex *goja.Exception
+		if !errors.As(err, &ex) {
+			t.Fatal(err)
+		}
+		r.err = errors.New(ex.Value().ToObject(vm).Get("message").String())
+		return r
+	}
+	r.out = v.String()
+	for _, probe := range []struct {
+		expr string
+		into any
+	}{{"JSON.stringify(__reads)", &r.reads}, {"JSON.stringify(__deleted)", &r.deleted}} {
+		res, err := vm.RunString(probe.expr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(res.String()), probe.into); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return r
+}
+
+// ids decodes a task list result into its ids, in order.
+func ids(t *testing.T, r jsRun) []string {
+	t.Helper()
+	if r.err != nil {
+		t.Fatalf("script error: %v", r.err)
+	}
+	var ts []struct{ ID string }
+	if err := json.Unmarshal([]byte(r.out), &ts); err != nil {
+		t.Fatalf("decode %q: %v", r.out, err)
+	}
+	out := []string{}
+	for _, x := range ts {
+		out = append(out, x.ID)
+	}
+	return out
+}
+
+func wantIDs(t *testing.T, r jsRun, want ...string) {
+	t.Helper()
+	if got := ids(t, r); !reflect.DeepEqual(got, append([]string{}, want...)) {
+		t.Errorf("ids = %v, want %v", got, want)
+	}
+}
+
+// sample: two projects, an inbox task, tags, and every status.
+var sample = fakeWorld{
+	Projects: []fakeNamed{{"p1", "Alpha"}, {"p2", "Beta"}},
+	Tags:     []fakeNamed{{"g1", "home"}, {"g2", "work"}},
+	Tasks: []fakeTask{
+		{ID: "t1", Name: "Buy milk", Project: "p1", Tags: []string{"g1"}, Flagged: true},
+		{ID: "t2", Name: "Write report", Note: "quarterly numbers", Project: "p1", Tags: []string{"g2"}, Due: "2026-03-01T09:00:00"},
+		{ID: "t3", Name: "Call plumber", Project: "p2", Tags: []string{"g1", "g2"}},
+		{ID: "t4", Name: "Old thing", Project: "p2", Status: "Completed", Completed: true, CompletedAt: "2026-02-01T10:00:00"},
+		{ID: "t5", Name: "Abandoned", Project: "p2", Status: "Dropped"},
+		{ID: "t6", Name: "Loose end", Inbox: true},
+	},
+}
+
+func TestTasksProjectFilterSpreadsCollection(t *testing.T) {
+	wantIDs(t, runJS(t, scriptTasks, sample, map[string]any{"project": "Alpha"}), "t1", "t2")
+	wantIDs(t, runJS(t, scriptTasks, sample, map[string]any{"project": "p2"}), "t3", "t4", "t5")
+}
+
+func TestTasksFilters(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+		want []string
+	}{
+		{"no filter", map[string]any{}, []string{"t1", "t2", "t3", "t4", "t5", "t6"}},
+		{"tag by name", map[string]any{"tag": "home"}, []string{"t1", "t3"}},
+		{"tag by id", map[string]any{"tag": "g2"}, []string{"t2", "t3"}},
+		{"project and tag", map[string]any{"project": "Alpha", "tag": "work"}, []string{"t2"}},
+		{"search name", map[string]any{"search": "MILK"}, []string{"t1"}},
+		{"search note", map[string]any{"search": "quarterly"}, []string{"t2"}},
+		{"limit", map[string]any{"limit": 2}, []string{"t1", "t2"}},
+		{"completed", map[string]any{"completed": true}, []string{"t4"}},
+		{"not completed", map[string]any{"completed": false}, []string{"t1", "t2", "t3", "t5", "t6"}},
+		{"dropped", map[string]any{"dropped": true}, []string{"t5"}},
+		{"available", map[string]any{"available": true}, []string{"t1", "t2", "t3", "t6"}},
+		{"flagged", map[string]any{"flagged": true}, []string{"t1"}},
+		{"inbox", map[string]any{"inbox": true}, []string{"t6"}},
+		{"not inbox", map[string]any{"inbox": false}, []string{"t1", "t2", "t3", "t4", "t5"}},
+		{"untagged", map[string]any{"untagged": true}, []string{"t4", "t5", "t6"}},
+		{"due_before", map[string]any{"due_before": "2026-03-01T09:00:00"}, []string{"t2"}},
+		{"completed_after", map[string]any{"completed_after": "2026-01-15T00:00:00"}, []string{"t4"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) { wantIDs(t, runJS(t, scriptTasks, sample, tc.args), tc.want...) })
+	}
+}
+
+func TestDeleteRefusesProjectWithRemainingTasks(t *testing.T) {
+	w := sample
+	w.Projects = append(append([]fakeNamed{}, sample.Projects...), fakeNamed{"p3", "Done"})
+	w.Tasks = append(append([]fakeTask{}, sample.Tasks...), fakeTask{ID: "t7", Name: "finished", Project: "p3", Status: "Completed", Completed: true})
+	r := runJS(t, scriptDelete, w, map[string]any{"items": []map[string]any{{"kind": "project", "id": "p1"}, {"kind": "project", "id": "p3"}}})
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	var res []struct {
+		ID    string
+		OK    bool
+		Error string
+	}
+	if err := json.Unmarshal([]byte(r.out), &res); err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 2 || res[0].OK || !strings.Contains(res[0].Error, "2 remaining task(s)") || !res[1].OK {
+		t.Fatalf("results = %+v", res)
+	}
+	if !reflect.DeepEqual(r.deleted, []string{"p3"}) {
+		t.Errorf("deleted = %v, want only the project without remaining tasks", r.deleted)
+	}
+}
+
+func TestDropRefusesTagWithRemainingTasks(t *testing.T) {
+	r := runJS(t, scriptDrop, sample, map[string]any{"items": []map[string]any{{"kind": "tag", "id": "g1"}}})
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	if !strings.Contains(r.out, `"ok":false`) || !strings.Contains(r.out, "tag still has 2 remaining task(s)") {
+		t.Errorf("result = %s", r.out)
+	}
+}
