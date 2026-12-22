@@ -18,7 +18,7 @@ var (
 )
 
 // instructions are the cross-tool rules no single tool description owns. The
-// per-tool contract stays in the descriptions and schemas, the full one in README.md.
+// per-tool contract stays in the descriptions and schemas, rendered in docs/tools.md (make docs), semantics in docs/semantics.md.
 const instructions = `OmniFocus via Omni Automation. Ids are OmniFocus primary keys. Tag references in writes take an id or an unambiguous exact name (a name shared by several tags is an error: use the id); project, tag and folder filters take an id or an exact name.
 Dates are ISO 8601; without an offset they are local time.
 Patches: an omitted field is unchanged; null clears, only on fields that say so. Any other null, or any schema violation, rejects the whole call before a script runs.

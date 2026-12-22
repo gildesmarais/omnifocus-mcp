@@ -10,7 +10,7 @@ PKG ?= .
 DIFF ?=
 TIMEOUT_COEF ?= 30
 
-.PHONY: check lint lintfix ready build live mutate
+.PHONY: check lint lintfix ready build live mutate docs
 
 check:
 	$(GO) test ./...
@@ -21,6 +21,11 @@ lint:
 	$(GO) vet ./...
 	$(GO) vet -tags live ./...
 	$(TSC) --noEmit -p types/tsconfig.json
+
+# Regenerates docs/tools.json and docs/tools.md from the Go types. `check`
+# (go test) fails while either is stale.
+docs:
+	$(GO) test ./internal/server -run TestToolsListGolden -update
 
 lintfix:
 	$(GOFMT) -w .
