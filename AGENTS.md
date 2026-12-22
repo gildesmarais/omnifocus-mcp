@@ -1,11 +1,12 @@
 # AGENTS.md
 
-Go MCP server for OmniFocus. The tool contract lives in `README.md` (single owner); implement it, do not restate it.
+Go MCP server for OmniFocus: every tool runs an Omni Automation script through `osascript`. `README.md` owns the tool contract; implement it, do not restate it.
 
-- Gate: `mise exec -- make lint check build` must exit 0.
-- Mutation testing runs via `make mutate` (`DIFF=<base>` for changed code) per tranche; opt-in, not part of the gate.
-- Live test (`make live`, build tag `live`) talks to the running OmniFocus. Run it only on request or when changing `internal/omni` JS. T0 live tests are read-only; any later live test that writes must create and clean up its own uniquely named objects.
-- Layout: `main.go`, `internal/omni` (bridge + embedded `js/*.js`), `internal/server` (tools, input/output types). Fake the `omni.Runner` in tests; never shell out in unit tests.
-- Never interpolate user values into JS. Arguments reach scripts only via `Bridge.call` (JSON literal, parsed in the script).
-- Each script in `internal/omni/js` is a function expression `(function (args) { ... })` returning JSON-serialisable data.
-- Patch types validate at construction; destructive operations stay in their own tools (`drop`, `delete`) so clients can gate them by name.
+- Gate: `make ready` (gofmt, vet, tests, build; CI runs the same). `make check` is the fast loop, `make lintfix` formats. `make mutate` is opt-in (`DIFF=<base>` for changed code).
+- Layout: `main.go`; `internal/omni` (bridge + embedded `js/*.js`, `prelude.js` prepended to each); `internal/server` (tools, schemas, descriptions).
+- Never interpolate user values into JS. Arguments reach scripts only through `Bridge.call` (a JSON literal the script parses). Each script is a function expression `(function (args) { ... })` returning JSON-serialisable data.
+- Omni collections (`flattenedTasks`, `project.flattenedTasks`, `task.tags`, ...) are iterable but not Arrays. `Array.from` them before `flatMap`, `concat` and other Array-only methods; `.map` and `.filter` return real Arrays.
+- Script behaviour is proven in the goja harness (`internal/omni/jsharness_test.go` over `testdata/fake_omni.js`), not by source-substring guards. Teach the fake only what you verified against the live app.
+- Unit tests never shell out: fake `omni.Runner`. `make live` (build tag `live`) drives the real OmniFocus; run it only on request or when changing `js/`. A live test that writes creates and removes its own uniquely named objects.
+- Input types validate before any script runs (schema derived from the types, plus `check`). Destructive operations stay their own tools (`drop`, `delete`) so clients can gate them by name.
+- A tool description holds what a caller needs to choose and call the tool; rules shared by all tools live in `instructions` (`internal/server/server.go`); the full contract is README.md. Any change to a name, description or schema regenerates the golden: `go test ./internal/server -update`, then review the diff.

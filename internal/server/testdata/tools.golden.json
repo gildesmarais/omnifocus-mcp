@@ -16,7 +16,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Create projects, tags or folders in one batch. parent is a folder id (project, folder) or tag id (tag); omit for the root. Optional status (project Active/OnHold/Done, tag Active/OnHold). Project only, named as in add_tasks: type, defer/due/planned, flagged, note, tags by id or name, estimatedMinutes, repetition {rule (RRULE), scheduleType, anchor, catchUp}, completedByChildren. Returns one result per item (id, ok/error, name, status, parent); a bad item does not stop the others.",
+      "description": "Create projects, tags or folders in one batch. parent is a folder id (project, folder) or a tag id (tag); omit for the root. status: project Active/OnHold/Done, tag Active/OnHold. Only projects take the add_tasks fields type, defer/due/planned, flagged, note, tags, estimatedMinutes, repetition and completedByChildren. Returns one result per item (id, ok/error, name, status, parent); a failing item does not stop the others.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -201,7 +201,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Create tasks in one batch. Each task goes to the inbox unless project or parent is given. Optional estimatedMinutes, repetition {rule (RRULE), scheduleType, anchor, catchUp}, sequential and completedByChildren. Returns one result per task (id, ok/error, task record); a bad item does not stop the others.",
+      "description": "Create tasks in one batch. A task goes to the inbox unless project (id) or parent (task id) is given. Tags by id or unambiguous exact name. repetition needs all of rule (RRULE), scheduleType, anchor, catchUp. Returns one result per task (id, ok/error, task record); a failing item does not stop the others.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -531,7 +531,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Permanently delete tasks, projects, tags or folders. IRREVERSIBLE. Guards: a tag or folder is deleted only when already dropped and empty (delete children first); a task or project is deleted only without remaining (incomplete) tasks or subtasks; drop it instead. Returns one result per item; a refusal comes back as that item's error with the reason.",
+      "description": "Permanently delete tasks, projects, tags or folders. IRREVERSIBLE; prefer drop. A tag or folder is deleted only when already dropped and empty (delete children first); a task or project only without remaining (incomplete) tasks or subtasks. Returns one result per item; a refusal is that item's error with the reason.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -632,7 +632,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Drop tasks, projects, tags or folders. Reversible through this server: projects, tags and folders by edit status Active, tasks by edit_tasks restore true. Dropping a project drops its tasks; dropping a folder drops its projects. Guard enforced by OmniFocus script: a tag is refused while it or any descendant tag has remaining tasks (untag or complete them first). Returns one result per item; a refusal comes back as that item's error.",
+      "description": "Drop tasks, projects, tags or folders: reversible, and the safe way to retire an object. Undo with edit status Active (project, tag, folder) or edit_tasks restore true (task). Dropping a project drops its tasks; dropping a folder drops its projects. A tag is refused while it or a descendant tag has remaining tasks. Returns one result per item; a refusal is that item's error.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -733,7 +733,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Patch projects, tags or folders in one batch: rename; project status Active/OnHold/Done; tag status Active/OnHold; folder status Active restores a dropped folder; project only, named as in edit_tasks: type, note, flagged, defer/due/planned, estimatedMinutes and repetition (null clears these), tags {add, remove} by id or name, completedByChildren; review (project only): reviewInterval {steps, unit}, nextReviewDate (truncated to local midnight), reviewed true to mark reviewed now (recomputes nextReviewDate; not with nextReviewDate); move under a parent id or to the root (parent null); reorder before or after a sibling of the same kind. Folders: rename, move, reorder, restore. Dropping and deleting are separate tools. Returns one result per item.",
+      "description": "Patch projects, tags or folders in one batch. All kinds: name, status, move under a parent id or to the root (parent null), or reorder before/after a sibling of the same kind (not both). Status: project Active/OnHold/Done, tag Active/OnHold, folder Active only; Active revives a dropped tag or folder. Only projects, with edit_tasks semantics (null clears note, dates, estimatedMinutes, repetition): type, note, flagged, defer/due/planned, estimatedMinutes, repetition, tags {add, remove}, completedByChildren, and review: reviewInterval, nextReviewDate (stored at local midnight), reviewed true (marks reviewed now and recomputes nextReviewDate; not with nextReviewDate). Returns one result per item; a failing item does not stop the others.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1014,7 +1014,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Patch tasks in one batch: name, note, flagged, defer/due/planned (null clears), complete or uncomplete, move to a project, the inbox or a parent task, tags add/remove by id or name, estimatedMinutes and repetition (null clears), sequential, completedByChildren, restore true to un-drop a dropped task (not with complete). Returns one result per patch (id, ok/error, updated task record).",
+      "description": "Patch tasks in one batch; null clears note, defer/due/planned, estimatedMinutes and repetition. Also: name, flagged, complete or uncomplete, move to a project, the inbox or a parent task, tags {add, remove} by id or name, sequential, completedByChildren, restore true to un-drop a task (not with complete). Returns one result per patch (id, ok/error, updated task); a failing item does not stop the others.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1705,7 +1705,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Get one task by id; errors if not found.",
+      "description": "Get one task by id; errors if not found or if the id is a project.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1974,7 +1974,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "List OmniFocus perspectives. Built-in ones have a null id and builtin=true.",
+      "description": "List perspectives. Built-in ones have id null and builtin true.",
       "inputSchema": {
         "additionalProperties": false,
         "type": "object"
@@ -2025,7 +2025,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "List projects, optionally filtered by status, folder, search or review_due_before (next review on or before a date). Records include reviewInterval, nextReviewDate and lastReviewDate. Limit defaults to 50; null returns all.",
+      "description": "List projects, filtered by status (Active, OnHold, Done, Dropped), folder (id or exact name, subfolders included), search or review_due_before (next review on or before a date; with status Active this is the review queue). limit defaults to 50; null returns all.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -2238,7 +2238,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "List tags with status and remainingTasks.",
+      "description": "List tags with status, parent and remainingTasks.",
       "inputSchema": {
         "additionalProperties": false,
         "type": "object"
@@ -2309,7 +2309,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "List tasks. Filters are AND-combined. *_after bounds are on or after, *_before bounds on or before; a date-only value covers its whole local day, and a task without that date never matches. Nothing hides completed or dropped tasks unless a filter does (available, completed, dropped); completed_* bounds match completed tasks only. A project or tag that matches no existing project or tag is an error (\"project not found: ...\"), not an empty list. Limit defaults to 50; null returns all.",
+      "description": "List tasks; filters AND-combine and nothing is hidden by default (completed and dropped tasks included). Bounds are inclusive; a date-only value spans its local day; a task without that date never matches; completed_* bounds match completed tasks only. project and tag take an id or exact name; an unknown one is an error (\"project not found: ...\"), not an empty list. Contradictory filters are rejected. limit defaults to 50; null returns all.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
