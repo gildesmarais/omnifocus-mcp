@@ -173,6 +173,31 @@ func TestTasksFilters(t *testing.T) {
 	}
 }
 
+// taskStatus is one of the dearest reads per task, so a scan whose filters do
+// not ask about status must not pay it. The search matches nothing, so no task
+// is shaped (shaping reads status once per returned task).
+func TestTasksStatusReadOnlyWhenAsked(t *testing.T) {
+	const none = "no such text anywhere"
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+		want bool
+	}{
+		{"search only", map[string]any{"search": none}, false},
+		{"flagged", map[string]any{"flagged": true, "search": none}, false},
+		{"tag", map[string]any{"tag": "home", "search": none}, false},
+		{"dropped asks", map[string]any{"dropped": false}, true},
+		{"available asks", map[string]any{"available": true}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := runJS(t, scriptTasks, sample, tc.args)
+			if got := r.reads["taskStatus"] > 0; got != tc.want {
+				t.Errorf("taskStatus reads = %d, want reads: %v", r.reads["taskStatus"], tc.want)
+			}
+		})
+	}
+}
+
 func TestDeleteRefusesProjectWithRemainingTasks(t *testing.T) {
 	w := sample
 	w.Projects = append(append([]fakeNamed{}, sample.Projects...), fakeNamed{"p3", "Done"})

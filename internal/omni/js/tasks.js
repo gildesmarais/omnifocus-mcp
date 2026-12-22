@@ -30,12 +30,15 @@
     if (args.completed != null && t.completed !== args.completed) continue;
     if (args.untagged != null && (t.tags.length === 0) !== args.untagged) continue;
     if (args.repeating != null && !!t.repetitionRule !== args.repeating) continue;
-    const st = statusName(t.taskStatus);
-    if (args.dropped != null && (st === "Dropped") !== args.dropped) continue;
-    if (args.available != null && OK.has(st) !== args.available) continue;
     if (!ranges.every(([test, get]) => test(get(t)))) continue;
     if (args.tag && !t.tags.some(g => match(g, args.tag))) continue;
     if (search && !(t.name.toLowerCase().includes(search) || t.note.toLowerCase().includes(search))) continue;
+    // Status is the dearest read per task, so it is last and only when a filter asks.
+    if (args.dropped != null || args.available != null) {
+      const st = statusName(t.taskStatus);
+      if (args.dropped != null && (st === "Dropped") !== args.dropped) continue;
+      if (args.available != null && OK.has(st) !== args.available) continue;
+    }
     out.push(shapeTask(t));
   }
   return out;
