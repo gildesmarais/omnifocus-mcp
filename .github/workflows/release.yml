@@ -1,0 +1,29 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go node npm:typescript
+      - name: Gate
+        run: make lint check build
+        env:
+          MISE_EXEC_AUTO_INSTALL: "false"
+      - name: Build universal tarball
+        run: make release-build VERSION="${GITHUB_REF_NAME#v}"
+        env:
+          MISE_EXEC_AUTO_INSTALL: "false"
+      - name: Publish release
+        run: gh release create "$GITHUB_REF_NAME" --generate-notes dist/*.tar.gz dist/SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}

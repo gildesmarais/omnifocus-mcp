@@ -18,6 +18,8 @@ go install github.com/gildesmarais/omnifocus-mcp@latest
 
 The binary lands in `$(go env GOPATH)/bin/omnifocus-mcp`, usually `~/go/bin/omnifocus-mcp`. MCP clients need the absolute path.
 
+Or download `omnifocus-mcp_<version>_darwin_universal.tar.gz` (Apple silicon and Intel) from [Releases](https://github.com/gildesmarais/omnifocus-mcp/releases), check it against `SHA256SUMS`, and unpack it. The binary is unsigned, so macOS quarantines it: run `xattr -d com.apple.quarantine omnifocus-mcp` once, or right-click it in Finder and choose Open.
+
 Or build from a clone:
 
 ```sh
