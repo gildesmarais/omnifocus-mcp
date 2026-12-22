@@ -4,6 +4,10 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- Release workflow: the SBOM attestation read `sbom-path` as a glob and failed, so v0.2.0 was never published. It now names the SBOM file exactly and uses `actions/attest`.
+
 ## [0.2.0] - 2026-12-23
 
 ### Changed
