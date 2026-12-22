@@ -16,7 +16,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Create projects, tags or folders in one batch. parent is a folder id (project, folder) or a tag id (tag); omit for the root. status: project Active/OnHold/Done, tag Active/OnHold. Only projects take the add_tasks fields type, defer/due/planned, flagged, note, tags, estimatedMinutes, repetition and completedByChildren. Returns one result per item (id, ok/error, name, status, parent).",
+      "description": "Create projects, tags or folders in one batch. parent is a folder id (project, folder) or a tag id (tag); omit for the root. status: project Active/OnHold/Done, tag Active/OnHold. Only projects take the add_tasks fields type, defer/due/planned, flagged, note, tags, estimatedMinutes, repetition and completedByChildren. Returns one result per item (id, ok/error, name, status, parent); a failing item does not stop the others.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -201,7 +201,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Create tasks in one batch. A task goes to the inbox unless project (id) or parent (task id) is given. Tags by id or exact name. repetition needs all of rule (RRULE), scheduleType, anchor, catchUp. Returns one result per task (id, ok/error, task record).",
+      "description": "Create tasks in one batch. A task goes to the inbox unless project (id) or parent (task id) is given. Tags by id or exact name. repetition needs all of rule (RRULE), scheduleType, anchor, catchUp. Returns one result per task (id, ok/error, task record); a failing item does not stop the others.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -733,7 +733,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Patch projects, tags or folders in one batch. All kinds: name, status, move under a parent id or to the root (parent null), or reorder before/after a sibling of the same kind (not both). Status: project Active/OnHold/Done, tag Active/OnHold, folder Active only; Active revives a dropped tag or folder. Only projects, with edit_tasks semantics (null clears note, dates, estimatedMinutes, repetition): type, note, flagged, defer/due/planned, estimatedMinutes, repetition, tags {add, remove}, completedByChildren, and review: reviewInterval, nextReviewDate (stored at local midnight), reviewed true (marks reviewed now and recomputes nextReviewDate; not with nextReviewDate). Returns one result per item.",
+      "description": "Patch projects, tags or folders in one batch. All kinds: name, status, move under a parent id or to the root (parent null), or reorder before/after a sibling of the same kind (not both). Status: project Active/OnHold/Done, tag Active/OnHold, folder Active only; Active revives a dropped tag or folder. Only projects, with edit_tasks semantics (null clears note, dates, estimatedMinutes, repetition): type, note, flagged, defer/due/planned, estimatedMinutes, repetition, tags {add, remove}, completedByChildren, and review: reviewInterval, nextReviewDate (stored at local midnight), reviewed true (marks reviewed now and recomputes nextReviewDate; not with nextReviewDate). Returns one result per item; a failing item does not stop the others.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1014,7 +1014,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Patch tasks in one batch; null clears note, defer/due/planned, estimatedMinutes and repetition. Also: name, flagged, complete or uncomplete, move to a project, the inbox or a parent task, tags {add, remove} by id or name, sequential, completedByChildren, restore true to un-drop a task (not with complete). Returns one result per patch (id, ok/error, updated task).",
+      "description": "Patch tasks in one batch; null clears note, defer/due/planned, estimatedMinutes and repetition. Also: name, flagged, complete or uncomplete, move to a project, the inbox or a parent task, tags {add, remove} by id or name, sequential, completedByChildren, restore true to un-drop a task (not with complete). Returns one result per patch (id, ok/error, updated task); a failing item does not stop the others.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

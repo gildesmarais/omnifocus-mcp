@@ -26,7 +26,7 @@ type structOut struct {
 func addStructureTools(s *mcp.Server, b *omni.Bridge) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "add",
-		Description: "Create projects, tags or folders in one batch. parent is a folder id (project, folder) or a tag id (tag); omit for the root. status: project Active/OnHold/Done, tag Active/OnHold. Only projects take the add_tasks fields type, defer/due/planned, flagged, note, tags, estimatedMinutes, repetition and completedByChildren. Returns one result per item (id, ok/error, name, status, parent).",
+		Description: "Create projects, tags or folders in one batch. parent is a folder id (project, folder) or a tag id (tag); omit for the root. status: project Active/OnHold/Done, tag Active/OnHold. Only projects take the add_tasks fields type, defer/due/planned, flagged, note, tags, estimatedMinutes, repetition and completedByChildren. Returns one result per item (id, ok/error, name, status, parent); a failing item does not stop the others.",
 		Annotations: notDestructive,
 		InputSchema: writeSchema[addIn](false),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in addIn) (*mcp.CallToolResult, structOut, error) {
@@ -35,7 +35,7 @@ func addStructureTools(s *mcp.Server, b *omni.Bridge) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "edit",
-		Description: "Patch projects, tags or folders in one batch. All kinds: name, status, move under a parent id or to the root (parent null), or reorder before/after a sibling of the same kind (not both). Status: project Active/OnHold/Done, tag Active/OnHold, folder Active only; Active revives a dropped tag or folder. Only projects, with edit_tasks semantics (null clears note, dates, estimatedMinutes, repetition): type, note, flagged, defer/due/planned, estimatedMinutes, repetition, tags {add, remove}, completedByChildren, and review: reviewInterval, nextReviewDate (stored at local midnight), reviewed true (marks reviewed now and recomputes nextReviewDate; not with nextReviewDate). Returns one result per item.",
+		Description: "Patch projects, tags or folders in one batch. All kinds: name, status, move under a parent id or to the root (parent null), or reorder before/after a sibling of the same kind (not both). Status: project Active/OnHold/Done, tag Active/OnHold, folder Active only; Active revives a dropped tag or folder. Only projects, with edit_tasks semantics (null clears note, dates, estimatedMinutes, repetition): type, note, flagged, defer/due/planned, estimatedMinutes, repetition, tags {add, remove}, completedByChildren, and review: reviewInterval, nextReviewDate (stored at local midnight), reviewed true (marks reviewed now and recomputes nextReviewDate; not with nextReviewDate). Returns one result per item; a failing item does not stop the others.",
 		Annotations: notDestructive,
 		InputSchema: writeSchema[editIn](true),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in editIn) (*mcp.CallToolResult, structOut, error) {
