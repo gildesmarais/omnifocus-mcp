@@ -1,3 +1,5 @@
 [tools]
 go = "1.27.3"
+node = "22"
+"npm:typescript" = "7.1.2"
 "go:github.com/go-gremlins/gremlins/cmd/gremlins" = "0.6.0"

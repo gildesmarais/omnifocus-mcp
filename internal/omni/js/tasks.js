@@ -1,4 +1,4 @@
-(function (args) {
+(/** @param {ScriptArgs} args */ function (args) {
   // Serves list_tasks and get_task (args.id). Filters run here so only matches cross osascript.
   const search = args.search ? args.search.toLowerCase() : null;
 
@@ -20,10 +20,10 @@
   if (args.tag && !flattenedTags.some(g => match(g, args.tag))) throw new Error("tag not found: " + args.tag);
   const limit = args.limit == null ? Infinity : args.limit;
   // [test, date getter] per date field with a bound set.
-  const ranges = [
+  const ranges = /** @type {Array<[(d: Date | null | undefined) => boolean, (t: Task) => Date | null]>} */ (/** @type {Array<[string, (t: Task) => Date | null]>} */ ([
     ["due", t => t.dueDate], ["defer", t => t.deferDate], ["planned", t => t.plannedDate],
     ["completed", t => t.completionDate], ["modified", t => t.modified], ["added", t => t.added]
-  ].map(([k, get]) => [dateBounds(args, k), get]).filter(r => r[0]);
+  ]).map(([k, get]) => [dateBounds(args, k), get]).filter(r => r[0]));
   const out = [];
   for (const t of pool) {
     if (out.length >= limit) break;

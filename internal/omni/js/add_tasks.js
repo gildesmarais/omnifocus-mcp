@@ -1,4 +1,4 @@
-(function (args) {
+(/** @param {ScriptArgs} args */ function (args) {
   // args.items: validated additions. One result per item; a failing item never aborts the batch.
   return args.items.map(a => {
     try {

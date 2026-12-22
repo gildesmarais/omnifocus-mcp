@@ -1,4 +1,4 @@
-(function (args) {
+(/** @param {ScriptArgs} args */ function (args) {
   // args.items: validated patches. Lookups run before any mutation so a bad
   // target leaves the task untouched; one result per item, failures never abort the batch.
   return args.items.map(p => {

@@ -1,4 +1,4 @@
-(function (args) {
+(/** @param {ScriptArgs} args */ function (args) {
   // args.items: {kind, id}. Irreversible. Tasks and projects only without remaining
   // (incomplete) tasks, else drop them; tags and folders only when already dropped and empty.
   return eachItem(args.items, p => {

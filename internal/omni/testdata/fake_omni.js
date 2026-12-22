@@ -1,3 +1,4 @@
+// @ts-nocheck (the fake builds partial objects and assigns globals; types/conformance.js checks its collections against types/omnifocus.d.ts instead)
 // A fake Omni Automation world for the jsharness tests: just enough of the
 // OmniFocus object model for the embedded scripts to run in a plain JS engine.
 //
