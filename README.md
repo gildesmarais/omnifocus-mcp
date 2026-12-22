@@ -67,9 +67,9 @@ Example prompts: "What's flagged and due this week?", "Add these five tasks to t
 
 The contract is generated from the Go types, tool descriptions and server instructions, so it cannot drift from the code:
 
-- [docs/tools.md](docs/tools.md): every tool with its description, input fields and output fields (type, required, enum, default).
+- [docs/tools.md](docs/tools.md): every tool (rendered from the same data) with its description, input fields and output fields (type, required, enum, default).
 - [docs/semantics.md](docs/semantics.md): behaviour a schema cannot express (null-clears, date handling, ambiguity rules, repetition, review, destructive checks).
-- [internal/server/testdata/tools.golden.json](internal/server/testdata/tools.golden.json): the raw `tools/list` result.
+- [docs/tools.json](docs/tools.json): the machine-readable contract, the server's raw MCP `tools/list` result (each tool's `inputSchema` and `outputSchema` are JSON Schema). MCP has no OpenAPI equivalent; this is it.
 
 ## Troubleshooting
 
@@ -93,7 +93,7 @@ OmniFocus handles one script at a time, so the server runs one `osascript` proce
 
 ```sh
 make ready   # gofmt check, go vet, unit tests, build
-make docs    # regenerate docs/tools.md and the tools/list golden after changing a tool
+make docs    # regenerate docs/tools.json and docs/tools.md after changing a tool
 make live    # integration tests against the real OmniFocus
 make mutate  # opt-in mutation testing (gremlins, all mutators via .gremlins.yaml); PKG=./internal/omni narrows it, DIFF=main mutates only code changed since main
 ```

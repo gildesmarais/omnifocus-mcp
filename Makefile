@@ -22,7 +22,7 @@ lint:
 	$(GO) vet -tags live ./...
 	$(TSC) --noEmit -p types/tsconfig.json
 
-# Regenerates docs/tools.md and the tools/list golden from the Go types. `check`
+# Regenerates docs/tools.json and docs/tools.md from the Go types. `check`
 # (go test) fails while either is stale.
 docs:
 	$(GO) test ./internal/server -run TestToolsListGolden -update

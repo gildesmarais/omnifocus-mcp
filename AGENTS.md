@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Go MCP server for OmniFocus: every tool runs an Omni Automation script through `osascript`. The Go input/output types and tool descriptions own the tool contract; `docs/tools.md` is generated from them (never hand-edit it), `docs/semantics.md` is the hand-written rest.
+Go MCP server for OmniFocus: every tool runs an Omni Automation script through `osascript`. The Go input/output types and tool descriptions own the tool contract; `docs/tools.json` (machine-readable `tools/list`) and `docs/tools.md` are generated from them (never hand-edit either), `docs/semantics.md` is the hand-written rest.
 
 - Gate: `make ready` (gofmt, vet, tests, build; CI runs the same). `make check` is the fast loop, `make lintfix` formats. `make mutate` is opt-in (`DIFF=<base>` for changed code).
 - Layout: `main.go`; `internal/omni` (bridge + embedded `js/*.js`, `prelude.js` prepended to each); `internal/server` (tools, schemas, descriptions).
@@ -10,4 +10,4 @@ Go MCP server for OmniFocus: every tool runs an Omni Automation script through `
 - Script behaviour is proven in the goja harness (`internal/omni/jsharness_test.go` over `testdata/fake_omni.js`), not by source-substring guards. Teach the fake only what you verified against the live app.
 - Unit tests never shell out: fake `omni.Runner`. `make live` (build tag `live`) drives the real OmniFocus; run it only on request or when changing `js/`. A live test that writes creates and removes its own uniquely named objects.
 - Input types validate before any script runs (schema derived from the types, plus `check`). Destructive operations stay their own tools (`drop`, `delete`) so clients can gate them by name.
-- A tool description holds what a caller needs to choose and call the tool; rules shared by all tools live in `instructions` (`internal/server/server.go`); the full contract is `docs/tools.md`. Any change to a name, description, schema or instruction regenerates the golden and `docs/tools.md`: `make docs`, then review the diff; `make check` fails while either is stale. Behaviour the schema cannot express goes in `docs/semantics.md`, and README does not restate the contract.
+- A tool description holds what a caller needs to choose and call the tool; rules shared by all tools live in `instructions` (`internal/server/server.go`); the full contract is `docs/tools.json` / `docs/tools.md`. Any change to a name, description, schema or instruction regenerates both: `make docs`, then review the diff; `make check` fails while either is stale. Behaviour the schema cannot express goes in `docs/semantics.md`, and README does not restate the contract.

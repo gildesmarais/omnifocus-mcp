@@ -28,7 +28,7 @@ func connect(t *testing.T, r omni.Runner) *mcp.ClientSession {
 	return cs
 }
 
-var update = flag.Bool("update", false, "rewrite testdata golden files")
+var update = flag.Bool("update", false, "rewrite the generated docs")
 
 type fakeRunner struct{ res string }
 
@@ -49,7 +49,7 @@ func TestListPerspectivesOverMCP(t *testing.T) {
 }
 
 // The tools/list result is the public contract: any change to a name, description,
-// schema or annotation must show up in testdata/tools.golden.json and in the
+// schema or annotation must show up in docs/tools.json and in the
 // generated docs/tools.md (go test ./internal/server -update, or make docs).
 func TestToolsListGolden(t *testing.T) {
 	cs := connect(t, fakeRunner{`[]`})
@@ -58,15 +58,14 @@ func TestToolsListGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	sort.Slice(res.Tools, func(i, j int) bool { return res.Tools[i].Name < res.Tools[j].Name })
-	got, err := json.MarshalIndent(res, "", "  ")
+	got, err := toolsJSON(res)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got = append(got, '\n')
 	docs := renderToolsDoc(cs.InitializeResult().Instructions, res.Tools)
 	for path, content := range map[string]string{
-		"testdata/tools.golden.json": string(got),
-		"../../docs/tools.md":        docs,
+		"../../docs/tools.json": got,
+		"../../docs/tools.md":   docs,
 	} {
 		if *update {
 			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
