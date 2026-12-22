@@ -13,9 +13,11 @@
   if (args.inbox === true) pool = flattenedTasks.filter(t => t.inInbox);
   else if (args.project) {
     const ps = flattenedProjects.filter(p => match(p, args.project));
-    if (ps.length === 0) return [];
+    if (ps.length === 0) throw new Error("project not found: " + args.project);
     pool = ps.flatMap(p => Array.from(p.flattenedTasks));
   }
+  // A name or id that matches nothing is a typo, not an empty result.
+  if (args.tag && !flattenedTags.some(g => match(g, args.tag))) throw new Error("tag not found: " + args.tag);
   const limit = args.limit == null ? Infinity : args.limit;
   // [test, date getter] per date field with a bound set.
   const ranges = [
@@ -30,12 +32,15 @@
     if (args.completed != null && t.completed !== args.completed) continue;
     if (args.untagged != null && (t.tags.length === 0) !== args.untagged) continue;
     if (args.repeating != null && !!t.repetitionRule !== args.repeating) continue;
-    const st = statusName(t.taskStatus);
-    if (args.dropped != null && (st === "Dropped") !== args.dropped) continue;
-    if (args.available != null && OK.has(st) !== args.available) continue;
     if (!ranges.every(([test, get]) => test(get(t)))) continue;
     if (args.tag && !t.tags.some(g => match(g, args.tag))) continue;
     if (search && !(t.name.toLowerCase().includes(search) || t.note.toLowerCase().includes(search))) continue;
+    // Status is the dearest read per task, so it is last and only when a filter asks.
+    if (args.dropped != null || args.available != null) {
+      const st = statusName(t.taskStatus);
+      if (args.dropped != null && (st === "Dropped") !== args.dropped) continue;
+      if (args.available != null && OK.has(st) !== args.available) continue;
+    }
     out.push(shapeTask(t));
   }
   return out;

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -269,5 +270,12 @@ func classify(stderr string, cause error) error {
 	case strings.Contains(stderr, "-600") || strings.Contains(stderr, "isn't running"):
 		return ErrNotRunning
 	}
+	if m := notFoundRE.FindStringSubmatch(stderr); m != nil {
+		return fmt.Errorf("%s %q: %w", m[1], m[2], ErrNotFound)
+	}
 	return fmt.Errorf("osascript: %w: %s", cause, strings.TrimSpace(stderr))
 }
+
+// notFoundRE matches the error list_tasks throws for a project or tag filter
+// that names nothing, e.g. "Error: project not found: X (-2700)".
+var notFoundRE = regexp.MustCompile(`(?m)\b(project|tag) not found: (.*?)(?: \(-?\d+\))?\s*$`)

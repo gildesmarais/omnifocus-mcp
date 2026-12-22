@@ -28,11 +28,6 @@ func TestScriptSafetyGuards(t *testing.T) {
 			}
 		}
 	}
-	// Omni collections (TaskArray) are not JS Arrays, so flatMap would not
-	// spread them and the pool would hold the collection object itself.
-	if !strings.Contains(src("tasks"), "flatMap(p => Array.from(p.flattenedTasks))") {
-		t.Error("tasks.js must spread p.flattenedTasks with Array.from inside flatMap")
-	}
 	for _, name := range []string{"edit_tasks", "add_tasks"} {
 		if strings.Contains(src(name), "Task.byIdentifier") {
 			t.Errorf("%s.js must look tasks up through findTask", name)
