@@ -4,6 +4,8 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
 ### Changed
 
 - BREAKING: batch results (`add_tasks`, `edit_tasks`, `add`, `edit`, `drop`, `delete`) report a failed item's `error` as `{code, message, hint}`, no longer a string.
