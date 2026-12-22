@@ -18,6 +18,7 @@ lint:
 	@files=$$($(GOFMT) -l .); \
 	if [ -n "$$files" ]; then printf '%s\n' "$$files"; exit 1; fi
 	$(GO) vet ./...
+	$(GO) vet -tags live ./...
 
 lintfix:
 	$(GOFMT) -w .
