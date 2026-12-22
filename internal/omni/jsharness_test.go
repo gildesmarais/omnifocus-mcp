@@ -199,13 +199,19 @@ func TestTasksStatusReadOnlyWhenAsked(t *testing.T) {
 	}
 }
 
+// osascriptStderr is what a real OmniFocus puts on stderr for a script that
+// threw msg: repeated "Error: " prefixes and a trailing position and code.
+func osascriptStderr(msg string) string {
+	return "osascript: exit status 1: execution error: Error: Error: Error: " + msg + " undefined:79:61 (3)"
+}
+
 // A script's thrown error is a Fault; classify decodes it from the osascript text.
 func thrown(t *testing.T, err error) *Fault {
 	t.Helper()
 	if err == nil {
 		t.Fatal("script did not throw")
 	}
-	f, ok := classify("execution error: Error: "+err.Error()+" (-2700)", errors.New("exit status 1")).(*Fault)
+	f, ok := classify(osascriptStderr(err.Error()), errors.New("exit status 1")).(*Fault)
 	if !ok {
 		t.Fatalf("not a fault: %v", err)
 	}
@@ -321,6 +327,10 @@ func (g gojaRunner) Run(_ context.Context, src string) (string, error) {
 	}
 	v, err := vm.RunString(src)
 	if err != nil {
+		var ex *goja.Exception
+		if errors.As(err, &ex) {
+			return "", classify(osascriptStderr(ex.Value().ToObject(vm).Get("message").String()), err)
+		}
 		return "", err
 	}
 	return v.String(), nil
@@ -364,6 +374,17 @@ func TestScriptFaultsDecodePerItem(t *testing.T) {
 	for i, w := range want {
 		if got[i].OK || got[i].Error == nil || got[i].Error.Code != w.code || !strings.Contains(got[i].Error.Hint, w.hint) {
 			t.Errorf("item %d: %+v, want %s with hint containing %q", i, got[i].Error, w.code, w.hint)
+		}
+	}
+}
+
+// A top-level throw reaches the caller as its coded Fault through the real stderr wrapping.
+func TestUnknownFilterFaultsThroughBridge(t *testing.T) {
+	b := &Bridge{Runner: gojaRunner{sample}}
+	for filter, hint := range map[string]string{"project": "list_projects", "tag": "list_tags"} {
+		_, _, err := b.ListTasks(context.Background(), TaskFilter{Project: map[bool]string{true: "Nope"}[filter == "project"], Tag: map[bool]string{true: "nope"}[filter == "tag"]})
+		if f := FaultOf(err); f.Code != CodeNotFound || !strings.Contains(f.Hint, hint) || !strings.Contains(f.Message, "not found: ") {
+			t.Errorf("%s: %+v", filter, f)
 		}
 	}
 }

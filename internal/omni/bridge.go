@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -280,15 +279,32 @@ func classify(stderr string, cause error) error {
 	case strings.Contains(stderr, "-600") || strings.Contains(stderr, "isn't running"):
 		return ErrNotRunning
 	}
-	if m := scriptFaultRE.FindStringSubmatch(stderr); m != nil {
-		var f Fault
-		if json.Unmarshal([]byte(m[1]), &f) == nil && f.Message != "" {
-			return &f
-		}
+	if f := scriptFault(stderr); f != nil {
+		return f
 	}
 	return fmt.Errorf("osascript: %w: %s", cause, strings.TrimSpace(stderr))
 }
 
-// scriptFaultRE matches a fault a script threw at the top level, e.g.
-// `execution error: Error: {"code":"not_found",...} (-2700)`.
-var scriptFaultRE = regexp.MustCompile(`(?m)Error: (\{.*\})(?: \(-?\d+\))?\s*$`)
+// scriptFault finds the fault a script threw at the top level (fail() in the
+// prelude) in osascript's stderr, e.g.
+// `execution error: Error: Error: {"code":"not_found",...} undefined:79:61 (3)`.
+// The text around the JSON varies with the OmniFocus version (repeated
+// "Error: " prefixes, a trailing position and code), so it takes the first
+// JSON object that has a code and a message and ignores the rest.
+func scriptFault(stderr string) *Fault {
+	for i := 0; i < len(stderr); i++ {
+		if stderr[i] != '{' {
+			continue
+		}
+		var probe struct{ Code, Message string }
+		var raw json.RawMessage
+		if json.NewDecoder(strings.NewReader(stderr[i:])).Decode(&raw) != nil || json.Unmarshal(raw, &probe) != nil || probe.Code == "" || probe.Message == "" {
+			continue
+		}
+		var f Fault
+		if json.Unmarshal(raw, &f) == nil {
+			return &f
+		}
+	}
+	return nil
+}

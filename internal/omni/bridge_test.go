@@ -127,12 +127,21 @@ func TestClassify(t *testing.T) {
 func TestClassifyUnknownFilterIsNotFound(t *testing.T) {
 	cause := errors.New("exit status 1")
 	for stderr, want := range map[string]string{
-		`execution error: Error: {"code":"not_found","message":"project not found: Alhpa","object":"project"} (-2700)` + "\n": "project not found: Alhpa",
-		`execution error: Error: {"code":"not_found","message":"tag not found: my tag","object":"tag"} (-2700)`:               "tag not found: my tag",
+		`osascript: exit status 1: execution error: Error: Error: Error: {"code":"not_found","message":"project not found: mcp-test-no-such-project","object":"project"} undefined:79:61 (3)` + "\n": "project not found: mcp-test-no-such-project",
+		`osascript: exit status 1: execution error: Error: Error: Error: {"code":"not_found","message":"tag not found: mcp-test-no-such-tag","object":"tag"} undefined:79:61 (3)`:                    "tag not found: mcp-test-no-such-tag",
+		`execution error: Error: {"code":"not_found","message":"tag not found: my tag","object":"tag"} (-2700)`:                                                                                      "tag not found: my tag",
+		`execution error: Error: {"note":"{unrelated}"} {"code":"not_found","message":"project not found: a } b","object":"project"} (-2700)`:                                                        "project not found: a } b",
 	} {
 		got := classify(stderr, cause)
 		if f := FaultOf(got); f.Code != CodeNotFound || f.Message != want {
 			t.Errorf("%q: got %+v, want not_found %q", stderr, f, want)
+		}
+	}
+	// Anything without a coded fault stays internal, with the cause and the text.
+	for _, stderr := range []string{"execution error: Error: boom (-2700)", `execution error: Error: {"foo":1} (-2700)`, `{"code":"not_found"}`, "{ unbalanced"} {
+		got := classify(stderr, cause)
+		if f := FaultOf(got); f.Code != CodeInternal || !errors.Is(got, cause) || !strings.Contains(f.Message, strings.TrimSpace(stderr)) {
+			t.Errorf("%q: got %+v, want internal", stderr, f)
 		}
 	}
 }
