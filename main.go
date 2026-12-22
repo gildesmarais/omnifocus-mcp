@@ -17,7 +17,13 @@ const version = "0.1.0"
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	if err := server.New(omni.New(), version).Run(ctx, &mcp.StdioTransport{}); err != nil {
+	read, write, err := omni.ConfigFromEnv(os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
+	b := omni.New()
+	b.Timeout, b.WriteTimeout = read, write
+	if err := server.New(b, version).Run(ctx, &mcp.StdioTransport{}); err != nil {
 		log.Fatal(err)
 	}
 }
