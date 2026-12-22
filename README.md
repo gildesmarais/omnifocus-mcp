@@ -91,10 +91,11 @@ The contract is generated from the Go types, tool descriptions and server instru
 
 ## Troubleshooting
 
-- **"OmniFocus is not running"**: start OmniFocus and retry.
-- **"not authorized to control OmniFocus"**: allow the host app under System Settings > Privacy & Security > Automation. If no prompt ever appeared, run `tccutil reset AppleEvents` (this resets Automation permission for every app) and try again.
-- **A read timed out**: OmniFocus was busy or the query too broad. Narrow the filters, set a limit, or retry later; do not retry in a tight loop.
-- **A write timed out**: a write that times out may still finish, or partly apply, in OmniFocus. List the affected objects before retrying.
+- **`unavailable`, "OmniFocus is not running"**: start OmniFocus and retry.
+- **`unavailable`, "not authorized to control OmniFocus"**: allow the host app under System Settings > Privacy & Security > Automation. If no prompt ever appeared, run `tccutil reset AppleEvents` (this resets Automation permission for every app) and try again.
+- **A read failed with `timeout`**: OmniFocus was busy or the query too broad. Narrow the filters, set a limit, or retry later; do not retry in a tight loop.
+- **A write failed with `partial`**: a write that times out or is cancelled may still finish, or partly apply, in OmniFocus. List the affected objects before retrying.
+- Every failure is `{code, message, hint}`; follow the hint. See [docs/semantics.md](docs/semantics.md) for the codes.
 
 ### Configuration
 
