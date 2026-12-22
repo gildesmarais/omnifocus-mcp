@@ -418,3 +418,10 @@ func TestNullOnNonClearableFieldRejected(t *testing.T) {
 		}
 	}
 }
+
+// The initialize result carries the server instructions the clients show the model.
+func TestInitializeInstructions(t *testing.T) {
+	if got := connect(t, fakeRunner{`[]`}).InitializeResult().Instructions; got != instructions {
+		t.Fatalf("instructions = %q", got)
+	}
+}
