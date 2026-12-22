@@ -148,7 +148,8 @@ func TestListTasksLimitDefaultAndNull(t *testing.T) {
 	if res.IsError || len(out["tasks"].([]any)) != 1 {
 		t.Fatalf("%+v", res)
 	}
-	if !strings.Contains(lastSrc, `\"limit\":50`) || !strings.Contains(lastSrc, `\"flagged\":true`) {
+	// The script is asked for one row more than the limit, to tell a cut result from a complete one.
+	if !strings.Contains(lastSrc, `\"limit\":51`) || !strings.Contains(lastSrc, `\"flagged\":true`) {
 		t.Fatalf("default limit/flagged not sent: %s", lastSrc)
 	}
 	_, _, lastSrc = call(t, `[]`, "list_tasks", map[string]any{"limit": nil})
@@ -502,5 +503,27 @@ func TestScriptFaultOverMCP(t *testing.T) {
 	}
 	if got := failureOf(t, res); got.Code != omni.CodeNotFound || !strings.Contains(got.Hint, "list_projects") || !strings.Contains(got.Message, "project not found: X") {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+// A limit that cut the list says so; a complete list carries neither field.
+func TestListsReportTruncation(t *testing.T) {
+	three := `[{"id":"a","name":"n","status":"Available","tags":[]},{"id":"b","name":"n","status":"Available","tags":[]},{"id":"c","name":"n","status":"Available","tags":[]}]`
+	out, r, _ := call(t, three, "list_tasks", map[string]any{"limit": 2})
+	if r.IsError || len(out["tasks"].([]any)) != 2 || out["truncated"] != true || !strings.Contains(out["hint"].(string), "limit: null") {
+		t.Fatalf("list_tasks: %v", out)
+	}
+	out, _, _ = call(t, three, "list_tasks", map[string]any{"limit": 3})
+	if _, cut := out["truncated"]; cut || len(out["tasks"].([]any)) != 3 {
+		t.Fatalf("a full list is not truncated: %v", out)
+	}
+	out, _, _ = call(t, three, "list_tasks", map[string]any{"limit": nil})
+	if _, cut := out["truncated"]; cut {
+		t.Fatalf("limit null is never truncated: %v", out)
+	}
+	proj := `[{"id":"a","name":"n","status":"Active","tags":[]},{"id":"b","name":"n","status":"Active","tags":[]}]`
+	out, _, _ = call(t, proj, "list_projects", map[string]any{"limit": 1})
+	if len(out["projects"].([]any)) != 1 || out["truncated"] != true || out["hint"] == "" {
+		t.Fatalf("list_projects: %v", out)
 	}
 }

@@ -235,16 +235,41 @@ func (f *TaskFilter) resolve() error {
 	return errors.Join(errs...)
 }
 
-// ListTasks returns tasks matching f (AND-combined).
-func (b *Bridge) ListTasks(ctx context.Context, f TaskFilter) ([]Task, error) {
-	if err := f.resolve(); err != nil {
-		return nil, InvalidArgument(err)
+// TruncatedHint is what a list result says when its limit cut it off.
+const TruncatedHint = "Raise limit or set limit: null, or narrow the filters."
+
+// probe raises a limit by one, so the script returns one row more than the
+// caller asked for when the limit cut the result; nil (all) stays nil.
+func probe(limit *int) *int {
+	if limit == nil {
+		return nil
 	}
+	n := *limit + 1
+	return &n
+}
+
+// cut trims rows fetched with probe(limit) back to limit and reports whether
+// the limit hid at least one row.
+func cut[T any](rows []T, limit *int) ([]T, bool) {
+	if limit == nil || len(rows) <= *limit {
+		return rows, false
+	}
+	return rows[:*limit], true
+}
+
+// ListTasks returns tasks matching f (AND-combined), and whether f.Limit cut the result.
+func (b *Bridge) ListTasks(ctx context.Context, f TaskFilter) ([]Task, bool, error) {
+	if err := f.resolve(); err != nil {
+		return nil, false, InvalidArgument(err)
+	}
+	limit := f.Limit
+	f.Limit = probe(limit)
 	var out []Task
 	if err := b.call(ctx, scriptTasks, f, &out); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return out, nil
+	out, truncated := cut(out, limit)
+	return out, truncated, nil
 }
 
 // GetTask returns one task or a not_found Fault.
@@ -252,21 +277,24 @@ func (b *Bridge) GetTask(ctx context.Context, id string) (Task, error) {
 	return getOne[Task](ctx, b, scriptTasks, "task", id)
 }
 
-// ListProjects returns projects matching f.
-func (b *Bridge) ListProjects(ctx context.Context, f ProjectFilter) ([]Project, error) {
+// ListProjects returns projects matching f, and whether f.Limit cut the result.
+func (b *Bridge) ListProjects(ctx context.Context, f ProjectFilter) ([]Project, bool, error) {
 	if f.Status != "" && !slices.Contains(filterStatuses, f.Status) {
-		return nil, InvalidArgument(fmt.Errorf("status: %q must be one of %v", f.Status, filterStatuses))
+		return nil, false, InvalidArgument(fmt.Errorf("status: %q must be one of %v", f.Status, filterStatuses))
 	}
 	due, errDue := resolveBound("review_due_before", f.ReviewDueBefore, true)
 	if err := errors.Join(errDue, checkLimit(f.Limit)); err != nil {
-		return nil, InvalidArgument(err)
+		return nil, false, InvalidArgument(err)
 	}
 	f.ReviewDueBefore = due.text
+	limit := f.Limit
+	f.Limit = probe(limit)
 	var out []Project
 	if err := b.call(ctx, scriptProjects, f, &out); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return out, nil
+	out, truncated := cut(out, limit)
+	return out, truncated, nil
 }
 
 // GetProject returns one project or a not_found Fault.

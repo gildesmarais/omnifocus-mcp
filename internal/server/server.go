@@ -25,7 +25,7 @@ const instructions = `OmniFocus via Omni Automation. Ids are OmniFocus primary k
 Dates are ISO 8601; without an offset they are local time.
 Patches: an omitted field is unchanged; null clears, only on fields that say so. Any other null, or any schema violation, rejects the whole call before a script runs.
 Batch tools return one result per item, in order; a failing item never aborts the rest, and the edits within one item are not atomic.
-Every failure, whole call or one batch item, is {code, message, hint}: act on the hint, branch on the code (not_found, ambiguous, invalid_argument, timeout, cancelled, refused, partial, unavailable, internal). unavailable means OmniFocus is not running or not allowed: tell the user.
+Every failure, whole call or one batch item, is {code, message, hint}: act on the hint, branch on the code (not_found, ambiguous, invalid_argument, timeout, cancelled, refused, partial, unavailable, internal). unavailable means OmniFocus is not running or not allowed: tell the user. A list cut off by its limit says so with truncated: true and a hint.
 Calls run one at a time. After a read timeout, narrow the filters or set a limit. A write that fails with partial may have applied wholly or partly: list the affected objects before retrying.
 drop is reversible, delete is not: use delete only on explicit intent.`
 

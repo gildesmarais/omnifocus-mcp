@@ -17,7 +17,7 @@ Semantics the schema cannot express are in semantics.md. -->
 >
 > Batch tools return one result per item, in order; a failing item never aborts the rest, and the edits within one item are not atomic.
 >
-> Every failure, whole call or one batch item, is {code, message, hint}: act on the hint, branch on the code (not_found, ambiguous, invalid_argument, timeout, cancelled, refused, partial, unavailable, internal). unavailable means OmniFocus is not running or not allowed: tell the user.
+> Every failure, whole call or one batch item, is {code, message, hint}: act on the hint, branch on the code (not_found, ambiguous, invalid_argument, timeout, cancelled, refused, partial, unavailable, internal). unavailable means OmniFocus is not running or not allowed: tell the user. A list cut off by its limit says so with truncated: true and a hint.
 >
 > Calls run one at a time. After a read timeout, narrow the filters or set a limit. A write that fails with partial may have applied wholly or partly: list the affected objects before retrying.
 >
@@ -567,7 +567,7 @@ _none_
 
 _read-only_
 
-List projects, filtered by status (Active, OnHold, Done, Dropped), folder (id or exact name, subfolders included), search or review_due_before (next review on or before a date; with status Active this is the review queue). limit defaults to 50; null returns all.
+List projects, filtered by status (Active, OnHold, Done, Dropped), folder (id or exact name, subfolders included), search or review_due_before (next review on or before a date; with status Active this is the review queue). limit defaults to 50; null returns all; a result the limit cut off has truncated: true.
 
 ### Input
 
@@ -614,6 +614,8 @@ List projects, filtered by status (Active, OnHold, Done, Dropped), folder (id or
 | `projects[].reviewInterval` | `object \| null` | no |  |
 | `projects[].reviewInterval.steps` | `integer` | yes |  |
 | `projects[].reviewInterval.unit` | `string` | yes |  |
+| `hint` | `string` | no | what to do about a truncated result. |
+| `truncated` | `boolean` | no | true when the limit cut the result off. |
 
 ## list_tags
 
@@ -642,7 +644,7 @@ _none_
 
 _read-only_
 
-List tasks; filters AND-combine and nothing is hidden by default (completed and dropped tasks included). Bounds are inclusive; a date-only value spans its local day; a task without that date never matches; completed_* bounds match completed tasks only. project and tag take an id or exact name; an unknown one is an error ("project not found: ..."), not an empty list. Contradictory filters are rejected. limit defaults to 50; null returns all.
+List tasks; filters AND-combine and nothing is hidden by default (completed and dropped tasks included). Bounds are inclusive; a date-only value spans its local day; a task without that date never matches; completed_* bounds match completed tasks only. project and tag take an id or exact name; an unknown one is an error ("project not found: ..."), not an empty list. Contradictory filters are rejected. limit defaults to 50; null returns all; a result the limit cut off has truncated: true.
 
 ### Input
 
@@ -712,3 +714,5 @@ List tasks; filters AND-combine and nothing is hidden by default (completed and 
 | `tasks[].repetition.catchUp` | `boolean` | yes | skip occurrences already past. |
 | `tasks[].repetition.rule` | `string` | yes | RRULE string, e.g. FREQ=WEEKLY;INTERVAL=1;BYDAY=FR. |
 | `tasks[].repetition.scheduleType` | `string` | yes | how the next occurrence is scheduled. |
+| `hint` | `string` | no | what to do about a truncated result. |
+| `truncated` | `boolean` | no | true when the limit cut the result off. |

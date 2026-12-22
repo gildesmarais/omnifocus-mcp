@@ -177,7 +177,7 @@ func leftovers(t *testing.T, b *Bridge) {
 			n++
 		}
 	}
-	projects, _ := b.ListProjects(ctx, ProjectFilter{Search: "mcp-test-"})
+	projects, _, _ := b.ListProjects(ctx, ProjectFilter{Search: "mcp-test-"})
 	for _, p := range projects {
 		if strings.HasPrefix(p.Name, "mcp-test-") {
 			n++
@@ -265,7 +265,7 @@ func TestLiveKindAndDeleteGuards(t *testing.T) {
 
 	// Inbox filter: top-level and nested inbox tasks, never project tasks.
 	in := true
-	ts, err := b.ListTasks(ctx, TaskFilter{Inbox: &in})
+	ts, _, err := b.ListTasks(ctx, TaskFilter{Inbox: &in})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +345,7 @@ func TestLiveProjectReview(t *testing.T) {
 
 	listed := func(before string) bool {
 		t.Helper()
-		ps, err := b.ListProjects(ctx, ProjectFilter{Search: name, ReviewDueBefore: before})
+		ps, _, err := b.ListProjects(ctx, ProjectFilter{Search: name, ReviewDueBefore: before})
 		if err != nil {
 			t.Fatal(err)
 		}

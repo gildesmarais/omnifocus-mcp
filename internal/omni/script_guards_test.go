@@ -92,10 +92,10 @@ func TestDatesAcceptOffsets(t *testing.T) {
 func TestInboxWithProjectRejected(t *testing.T) {
 	r := &captureRunner{res: `[]`}
 	yes, no := true, false
-	if _, err := (&Bridge{Runner: r}).ListTasks(context.Background(), TaskFilter{Inbox: &yes, Project: "p"}); err == nil || r.src != "" {
+	if _, _, err := (&Bridge{Runner: r}).ListTasks(context.Background(), TaskFilter{Inbox: &yes, Project: "p"}); err == nil || r.src != "" {
 		t.Fatalf("want validation error before any script, got %v src=%q", err, r.src)
 	}
-	if _, err := (&Bridge{Runner: r}).ListTasks(context.Background(), TaskFilter{Inbox: &no, Project: "p"}); err != nil {
+	if _, _, err := (&Bridge{Runner: r}).ListTasks(context.Background(), TaskFilter{Inbox: &no, Project: "p"}); err != nil {
 		t.Fatalf("inbox:false with project is fine: %v", err)
 	}
 }

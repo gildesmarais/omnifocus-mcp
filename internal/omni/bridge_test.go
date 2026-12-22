@@ -146,7 +146,7 @@ func (f failing) Run(context.Context, string) (string, error) {
 
 func TestListTasksUnknownProjectIsNotFound(t *testing.T) {
 	b := &Bridge{Runner: failing{`execution error: Error: {"code":"not_found","message":"project not found: X","object":"project"} (-2700)`}}
-	_, err := b.ListTasks(context.Background(), TaskFilter{Project: "X"})
+	_, _, err := b.ListTasks(context.Background(), TaskFilter{Project: "X"})
 	if f := FaultOf(err); f.Code != CodeNotFound || !strings.Contains(f.Hint, "list_projects") {
 		t.Fatalf("got %+v, want not_found with a list_projects hint", f)
 	}
@@ -185,7 +185,7 @@ func TestWriteTimeoutLongerAndWarnsOfPartialApply(t *testing.T) {
 	if f := FaultOf(err); !errors.Is(err, context.DeadlineExceeded) || f.Code != CodePartial || !strings.Contains(f.Message, "timed out") || !strings.Contains(f.Message, "partially applied") || !strings.Contains(f.Hint, "List the affected") {
 		t.Fatalf("got %+v", f)
 	}
-	_, err = (&Bridge{Runner: slow{}, Timeout: 10 * time.Millisecond}).ListTasks(context.Background(), TaskFilter{})
+	_, _, err = (&Bridge{Runner: slow{}, Timeout: 10 * time.Millisecond}).ListTasks(context.Background(), TaskFilter{})
 	if f := FaultOf(err); !errors.Is(err, context.DeadlineExceeded) || f.Code != CodeTimeout || strings.Contains(f.Message, "partially") {
 		t.Fatalf("reads must not claim partial apply: %+v", f)
 	}
@@ -298,7 +298,7 @@ func TestConfigFromEnv(t *testing.T) {
 }
 
 func TestReadTimeoutErrorNamesTimeoutAndRemedy(t *testing.T) {
-	_, err := (&Bridge{Runner: slow{}, Timeout: 10 * time.Millisecond}).ListTasks(context.Background(), TaskFilter{})
+	_, _, err := (&Bridge{Runner: slow{}, Timeout: 10 * time.Millisecond}).ListTasks(context.Background(), TaskFilter{})
 	f := FaultOf(err)
 	if f.Code != CodeTimeout || !strings.Contains(f.Message, "timed out after 10ms") {
 		t.Fatalf("got %+v", f)
@@ -316,7 +316,7 @@ func TestReadTimeoutErrorNamesTimeoutAndRemedy(t *testing.T) {
 func TestCancelledReadIsNotReportedAsTimeout(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := (&Bridge{Runner: slow{}}).ListTasks(ctx, TaskFilter{})
+	_, _, err := (&Bridge{Runner: slow{}}).ListTasks(ctx, TaskFilter{})
 	if f := FaultOf(err); err == nil || f.Code != CodeCancelled || strings.Contains(f.Message, "timed out") {
 		t.Fatalf("got %+v", f)
 	}
@@ -424,7 +424,7 @@ func TestSlotReleasedAfterTimeoutAndRunnerError(t *testing.T) {
 func TestParentCancelIsNotReportedAsOwnTimeout(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
-	_, err := (&Bridge{Runner: slow{}, Timeout: time.Hour}).ListTasks(ctx, TaskFilter{})
+	_, _, err := (&Bridge{Runner: slow{}, Timeout: time.Hour}).ListTasks(ctx, TaskFilter{})
 	if f := FaultOf(err); !errors.Is(err, context.DeadlineExceeded) || f.Code != CodeCancelled || strings.Contains(f.Message, "timed out after") || strings.Contains(f.Hint, "Narrow") {
 		t.Fatalf("got %+v", f)
 	}
@@ -439,7 +439,7 @@ func (bare) Run(ctx context.Context, _ string) (string, error) {
 }
 
 func TestContextErrorWrappedWhenRunnerDoesNotWrapIt(t *testing.T) {
-	_, err := (&Bridge{Runner: bare{}, Timeout: 10 * time.Millisecond}).ListTasks(context.Background(), TaskFilter{})
+	_, _, err := (&Bridge{Runner: bare{}, Timeout: 10 * time.Millisecond}).ListTasks(context.Background(), TaskFilter{})
 	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "timed out after 10ms") {
 		t.Fatalf("got %v", err)
 	}

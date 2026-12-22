@@ -34,7 +34,7 @@ Hand-written companion to the generated [tool reference](tools.md). The referenc
 - `project` and `tag` take an id or name. An id or name that matches no project or tag is a `not_found` failure (`project not found: ...` / `tag not found: ...`); a known one with no matching tasks returns an empty list.
 - `available` means not blocked, deferred, completed or dropped. `untagged` means no tags, `repeating` means a repetition rule. `untagged`, `repeating` and `dropped` take bools: `true` returns only those, `false` excludes them.
 - Range filters each take one date: `due_*`, `defer_*`, `planned_*`, `completed_*` (the completion date), `modified_*`, `added_*`. `_before` means on or before and `_after` on or after. A date-only value covers its whole local day: as a `_before` bound it ends at 23:59:59 that day, as an `_after` bound it starts at 00:00:00. A task without that date never matches a bound on it. `review_due_before` on `list_projects` follows the same rule.
-- `search` is a substring match over name and note. `limit` defaults to 50; `null` means all.
+- `search` is a substring match over name and note. `limit` defaults to 50; `null` means all. When the limit cut the result off, the output adds `truncated: true` and a `hint` (raise `limit` or set `limit: null`, or narrow the filters); a complete result has neither key. The same holds for `list_projects`. An empty result is a plain `[]`.
 - Contradictory filters are rejected before any script runs: an `_after` later than its `_before`, `completed: false` with a `completed_*` bound, `dropped: true` with `completed: true` or a `completed_*` bound, and `available: true` with `completed: true`, a `completed_*` bound or `dropped: true`.
 
 ### Task records

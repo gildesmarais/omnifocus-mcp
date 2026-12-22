@@ -326,6 +326,30 @@ func (g gojaRunner) Run(_ context.Context, src string) (string, error) {
 	return v.String(), nil
 }
 
+// The script is asked for limit+1 rows; the bridge cuts back to limit and says
+// whether the limit hid any.
+func TestListTasksReportsTruncation(t *testing.T) {
+	b := &Bridge{Runner: gojaRunner{sample}} // six tasks
+	two, zero, six, seven := 2, 0, 6, 7
+	for _, tc := range []struct {
+		name  string
+		limit *int
+		n     int
+		cut   bool
+	}{
+		{"limit below the count", &two, 2, true},
+		{"limit zero", &zero, 0, true},
+		{"limit equals the count", &six, 6, false},
+		{"limit above the count", &seven, 6, false},
+		{"no limit", nil, 6, false},
+	} {
+		got, cut, err := b.ListTasks(context.Background(), TaskFilter{Limit: tc.limit})
+		if err != nil || len(got) != tc.n || cut != tc.cut {
+			t.Errorf("%s: %d tasks, truncated %v, err %v; want %d, %v", tc.name, len(got), cut, err, tc.n, tc.cut)
+		}
+	}
+}
+
 // A failing script reaches the bridge as a coded Fault: a missing id from a write item.
 func TestScriptFaultsDecodePerItem(t *testing.T) {
 	b := &Bridge{Runner: gojaRunner{sample}}
