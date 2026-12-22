@@ -5,11 +5,17 @@ on:
     branches: [main]
   pull_request:
 
+permissions: {}
+
 jobs:
   check:
     runs-on: macos-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v5.1.0
+        with:
+          persist-credentials: false
       # One toolchain pin for local and CI: mise.toml. Install only what the
       # gate needs (not gremlins, which builds from source); exec must not
       # auto-install the rest either.
