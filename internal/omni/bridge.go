@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -33,6 +34,13 @@ func mustRead(name string) string {
 const (
 	DefaultTimeout      = 30 * time.Second
 	DefaultWriteTimeout = 120 * time.Second
+)
+
+// Environment variables that override the timeouts; values are Go duration
+// strings such as "45s" (see ConfigFromEnv).
+const (
+	EnvTimeout      = "OMNIFOCUS_MCP_TIMEOUT"
+	EnvWriteTimeout = "OMNIFOCUS_MCP_WRITE_TIMEOUT"
 )
 
 // script identifies one embedded js/<name>.js and owns whether it mutates OmniFocus.
@@ -82,7 +90,50 @@ type Bridge struct {
 	Runner       Runner
 	Timeout      time.Duration // reads; zero means DefaultTimeout
 	WriteTimeout time.Duration // writes; zero means DefaultWriteTimeout
+
+	// OmniFocus is single-threaded: concurrent osascript calls queue inside
+	// it and burn each other's timeout. slot admits one run at a time.
+	slotOnce sync.Once
+	slot     chan struct{}
 }
+
+// ConfigFromEnv returns the bridge timeouts set in the environment; unset
+// variables yield zero (the default). An invalid or non-positive value is an
+// error, never a silent fallback.
+func ConfigFromEnv(getenv func(string) string) (read, write time.Duration, err error) {
+	if read, err = durationEnv(getenv, EnvTimeout); err != nil {
+		return 0, 0, err
+	}
+	if write, err = durationEnv(getenv, EnvWriteTimeout); err != nil {
+		return 0, 0, err
+	}
+	return read, write, nil
+}
+
+func durationEnv(getenv func(string) string, key string) (time.Duration, error) {
+	v := getenv(key)
+	if v == "" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("%s=%q: want a positive Go duration such as 45s or 2m", key, v)
+	}
+	return d, nil
+}
+
+// acquire waits for the single run slot or the caller's ctx, whichever ends first.
+func (b *Bridge) acquire(ctx context.Context) error {
+	b.slotOnce.Do(func() { b.slot = make(chan struct{}, 1) })
+	select {
+	case b.slot <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (b *Bridge) release() { <-b.slot }
 
 func (b *Bridge) timeoutFor(s script) time.Duration {
 	t, def := b.Timeout, DefaultTimeout
@@ -109,12 +160,24 @@ func (b *Bridge) call(ctx context.Context, s script, args, out any) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, b.timeoutFor(s))
+	// The per-call timeout covers script execution only: waiting for the
+	// slot is bounded by the caller's ctx, so a queued call does not lose
+	// its own budget to the call ahead of it.
+	if err := b.acquire(ctx); err != nil {
+		return fmt.Errorf("%s: waiting for an earlier OmniFocus call: %w", s.name, err)
+	}
+	defer b.release()
+	timeout := b.timeoutFor(s)
+	parent := ctx
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	res, err := b.Runner.Run(ctx, src)
 	if err != nil {
-		if s.write && ctx.Err() != nil {
-			return fmt.Errorf("%s: %w (the batch may have partially applied in OmniFocus; re-list before retrying)", s.name, err)
+		if cerr := ctx.Err(); cerr != nil {
+			if !errors.Is(err, cerr) {
+				err = fmt.Errorf("%w: %w", cerr, err)
+			}
+			return fmt.Errorf("%s: %w (%s)", s.name, err, deadlineHint(s, timeout, parent.Err() == nil))
 		}
 		return fmt.Errorf("%s: %w", s.name, err)
 	}
@@ -122,6 +185,24 @@ func (b *Bridge) call(ctx context.Context, s script, args, out any) error {
 		return fmt.Errorf("%s: decode result: %w", s.name, err)
 	}
 	return nil
+}
+
+// deadlineHint owns the wording appended to an error from an ended context:
+// what happened and what to do. ownTimeout is true when this bridge's per-call
+// timeout fired; a caller's cancel or deadline is reported as "cancelled" and
+// gets no query-narrowing advice, since the bridge's budget was not the cause.
+func deadlineHint(s script, timeout time.Duration, ownTimeout bool) string {
+	what := "cancelled by the caller"
+	if ownTimeout {
+		what = "timed out after " + timeout.String()
+	}
+	if s.write {
+		return what + ": the batch may have partially applied in OmniFocus; re-list before retrying"
+	}
+	if !ownTimeout {
+		return what
+	}
+	return what + ": OmniFocus busy or the query too broad; narrow the filters, set a limit, or retry later"
 }
 
 // compose builds the Omni Automation source. Arguments travel as a JSON string
@@ -141,6 +222,9 @@ func compose(body string, args any) (string, error) {
 	return prelude + "\nJSON.stringify((" + body + ")(JSON.parse(" + string(lit) + ")))", nil
 }
 
+// killWaitDelay bounds how long Run waits for I/O to drain after osascript is killed.
+const killWaitDelay = 2 * time.Second
+
 // OsascriptRunner is the real Runner.
 type OsascriptRunner struct{}
 
@@ -157,6 +241,9 @@ function run() {
 func osascriptCmd(ctx context.Context, source string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "/usr/bin/osascript", "-l", "JavaScript", "-e", jxaWrapper)
 	cmd.Stdin = strings.NewReader(source)
+	// After the kill on ctx end, do not wait forever on pipes a child still
+	// holds: Run would keep the bridge's single slot past the timeout.
+	cmd.WaitDelay = killWaitDelay
 	return cmd
 }
 

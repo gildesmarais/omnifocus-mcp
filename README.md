@@ -155,7 +155,19 @@ Items are `{kind: task|project|tag|folder, id}`, with the same result shape as s
 
 - **"OmniFocus is not running"**: start OmniFocus and retry.
 - **"not authorized to control OmniFocus"**: allow the host app under System Settings > Privacy & Security > Automation. If no prompt ever appeared, run `tccutil reset AppleEvents` (this resets Automation permission for every app) and try again.
-- **A write timed out**: reads time out after 30 s and writes after 120 s. A write that times out may still finish, or partly apply, in OmniFocus. List the affected objects before retrying.
+- **A read timed out**: OmniFocus was busy or the query too broad. Narrow the filters, set a limit, or retry later; do not retry in a tight loop.
+- **A write timed out**: a write that times out may still finish, or partly apply, in OmniFocus. List the affected objects before retrying.
+
+### Configuration
+
+Environment variables, read once at startup. Values are Go durations (`45s`, `2m`); an invalid or non-positive value stops the server with an error.
+
+| Variable | Default | Bounds |
+| --- | --- | --- |
+| `OMNIFOCUS_MCP_TIMEOUT` | `30s` | one read call |
+| `OMNIFOCUS_MCP_WRITE_TIMEOUT` | `120s` | one write call |
+
+OmniFocus handles one script at a time, so the server runs one `osascript` process at a time. This serializes the processes, not OmniFocus's own work: after a killed write, OmniFocus may still be running the batch. A call queued behind another does not spend its own timeout while it waits. The wait ends when the client cancels the request (`notifications/cancelled`), when it disconnects, or when the calls ahead finish, each within its own timeout, so a deep queue can wait up to the number of calls ahead times the timeout. The SDK sets no per-request deadline.
 
 ## Development
 
